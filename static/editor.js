@@ -1,0 +1,159 @@
+// CodeMirror 6 のセットアップ。
+// アプリ側 (app.js) はこのファイルが公開する関数だけを使うので、
+// エディタ実装を差し替えるときはここだけ直せばよい。
+import { EditorView, basicSetup } from "https://esm.sh/codemirror@6.0.1";
+import { keymap } from "https://esm.sh/@codemirror/view@6";
+import { indentWithTab } from "https://esm.sh/@codemirror/commands@6";
+import { markdown, markdownLanguage } from "https://esm.sh/@codemirror/lang-markdown@6";
+import { languages } from "https://esm.sh/@codemirror/language-data@6";
+import { HighlightStyle, syntaxHighlighting } from "https://esm.sh/@codemirror/language@6";
+import { tags as t } from "https://esm.sh/@lezer/highlight@1";
+
+// 色は CSS 変数で指定し、ライト/ダークは style.css 側で切り替える
+const mdHighlight = HighlightStyle.define([
+  { tag: t.heading, color: "var(--cm-heading)", fontWeight: "600" },
+  { tag: t.heading1, fontSize: "1.25em" },
+  { tag: t.heading2, fontSize: "1.12em" },
+  { tag: t.strong, fontWeight: "700" },
+  { tag: t.emphasis, fontStyle: "italic" },
+  { tag: t.strikethrough, textDecoration: "line-through" },
+  { tag: [t.link, t.url], color: "var(--cm-link)" },
+  { tag: t.monospace, color: "var(--cm-code)" },
+  // #, **, - などの記号（リストの「-」もここ）
+  { tag: [t.processingInstruction, t.contentSeparator, t.meta], color: "var(--cm-mark)" },
+  { tag: t.quote, color: "var(--cm-quote)", fontStyle: "italic" },
+  // コードブロック内（```python など）の言語ハイライト
+  { tag: t.keyword, color: "var(--cm-keyword)" },
+  { tag: [t.string, t.special(t.string)], color: "var(--cm-string)" },
+  { tag: [t.comment], color: "var(--cm-comment)", fontStyle: "italic" },
+  { tag: [t.number, t.bool, t.null], color: "var(--cm-number)" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--cm-func)" },
+]);
+
+const theme = EditorView.theme({
+  "&": { height: "100%", fontSize: "14px", backgroundColor: "var(--bg)", color: "var(--fg)" },
+  ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.7" },
+  ".cm-content": { caretColor: "var(--fg)", padding: "12px 0" },
+  ".cm-gutters": { backgroundColor: "var(--bg-sub)", color: "var(--fg-muted)", borderRight: "1px solid var(--border)" },
+  ".cm-activeLine": { backgroundColor: "var(--active-line)" },
+  ".cm-activeLineGutter": { backgroundColor: "var(--active-line)" },
+  "&.cm-focused .cm-cursor": { borderLeftColor: "var(--fg)" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--selection) !important" },
+  ".cm-panels": { backgroundColor: "var(--bg-sub)", color: "var(--fg)" },
+});
+
+const imageFiles = (dataTransfer) =>
+  [...(dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+
+/**
+ * @param {HTMLElement} parent
+ * @param {{
+ *   onChange: (text: string) => void,
+ *   onSave: () => void,
+ *   onScroll: (topLine: number) => void,
+ *   onImageFiles: (files: File[], at: {from: number, to: number}) => void,
+ * }} handlers
+ */
+export function createEditor(parent, { onChange, onSave, onScroll, onImageFiles }) {
+  const view = new EditorView({
+    parent,
+    extensions: [
+      basicSetup,
+      keymap.of([
+        indentWithTab,
+        { key: "Mod-s", preventDefault: true, run: () => { onSave(); return true; } },
+      ]),
+      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      syntaxHighlighting(mdHighlight),
+      EditorView.lineWrapping,
+      theme,
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) onChange(update.state.doc.toString());
+      }),
+      // 画像の貼り付け・ドロップ。画像以外（普通のテキスト）は CodeMirror の標準処理に任せる
+      EditorView.domEventHandlers({
+        paste(event, view) {
+          const files = imageFiles(event.clipboardData);
+          if (!files.length) return false;
+          event.preventDefault();
+          const { from, to } = view.state.selection.main;
+          onImageFiles(files, { from, to });
+          return true;
+        },
+        drop(event, view) {
+          const files = imageFiles(event.dataTransfer);
+          if (!files.length) return false;
+          event.preventDefault();
+          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+            ?? view.state.selection.main.head;
+          onImageFiles(files, { from: pos, to: pos });
+          return true;
+        },
+      }),
+    ],
+  });
+
+  // スクロール時、画面最上部に見えている行（0 始まり＋行内の割合）を通知
+  view.scrollDOM.addEventListener("scroll", () => {
+    const top = view.scrollDOM.scrollTop;
+    const block = view.lineBlockAtHeight(top);
+    const line = view.state.doc.lineAt(block.from).number - 1;
+    const ratio = block.height > 0 ? (top - block.top) / block.height : 0;
+    onScroll(line + Math.min(Math.max(ratio, 0), 1));
+  });
+
+  return {
+    getText: () => view.state.doc.toString(),
+    setText(text) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+      view.scrollDOM.scrollTop = 0;
+    },
+    focus: () => view.focus(),
+    lineCount: () => view.state.doc.lines,
+    /** 0 始まりの行番号（小数部は行内の位置）が画面最上部に来るようスクロールする */
+    scrollToLine(line) {
+      const doc = view.state.doc;
+      if (line >= doc.lines) {
+        view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight;
+        return;
+      }
+      const n = Math.max(0, Math.floor(line));
+      const block = view.lineBlockAt(doc.line(n + 1).from);
+      view.scrollDOM.scrollTop = block.top + block.height * (line - n);
+    },
+    /** 現在の選択範囲 */
+    selection: () => {
+      const { from, to } = view.state.selection.main;
+      return { from, to };
+    },
+    /**
+     * text を独立した段落として挿入する。行の途中なら前後に空行を補い、
+     * 見出しや段落の一部として結合されないようにする。
+     */
+    insertBlock(text, { from, to }) {
+      const doc = view.state.doc;
+      const startLine = doc.lineAt(from);
+      const endLine = doc.lineAt(to);
+      const before = doc.sliceString(startLine.from, from);
+      const after = doc.sliceString(to, endLine.to);
+      const prevBlank = startLine.number === 1 || !doc.line(startLine.number - 1).text.trim();
+      const nextBlank = endLine.number === doc.lines || !doc.line(endLine.number + 1).text.trim();
+      // 同じ行に文字がある → 改行 2 つ / 行は空だが隣の行に文字がある → 改行 1 つ
+      const prefix = before.trim() ? "\n\n" : prevBlank ? "" : "\n";
+      const suffix = after.trim() ? "\n\n" : nextBlank ? "" : "\n";
+      const insert = prefix + text + suffix;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + prefix.length + text.length },
+        scrollIntoView: true,
+      });
+    },
+    /** 文書中の search を最初の 1 か所だけ置き換える。見つからなければ false */
+    replaceFirst(search, replacement) {
+      const from = view.state.doc.toString().indexOf(search);
+      if (from < 0) return false;
+      view.dispatch({ changes: { from, to: from + search.length, insert: replacement } });
+      return true;
+    },
+  };
+}

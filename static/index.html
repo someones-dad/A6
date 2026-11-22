@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Markdown Editor</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/pygments.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+</head>
+<body>
+  <header class="toolbar">
+    <span class="brand">Markdown Editor</span>
+    <select id="file-select" aria-label="ファイルを開く"></select>
+    <button id="new-btn" type="button">新規</button>
+    <button id="save-btn" type="button" title="Ctrl+S / Cmd+S">保存</button>
+    <button id="delete-btn" type="button">削除</button>
+    <button id="image-btn" type="button" title="画像は貼り付け（Cmd+V）やドラッグ＆ドロップでも追加できます">画像</button>
+    <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+    <span id="status" class="status" role="status"></span>
+  </header>
+  <main class="panes">
+    <section id="editor" class="pane editor-pane" aria-label="エディタ"></section>
+    <article id="preview" class="pane preview-pane markdown-body" aria-label="プレビュー"></article>
+  </main>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
