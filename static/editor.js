@@ -1,13 +1,10 @@
 // CodeMirror 6 のセットアップ。
 // アプリ側 (app.js) はこのファイルが公開する関数だけを使うので、
 // エディタ実装を差し替えるときはここだけ直せばよい。
-import { EditorView, basicSetup } from "https://esm.sh/codemirror@6.0.1";
-import { keymap } from "https://esm.sh/@codemirror/view@6";
-import { indentWithTab } from "https://esm.sh/@codemirror/commands@6";
-import { markdown, markdownLanguage } from "https://esm.sh/@codemirror/lang-markdown@6";
-import { languages } from "https://esm.sh/@codemirror/language-data@6";
-import { HighlightStyle, syntaxHighlighting } from "https://esm.sh/@codemirror/language@6";
-import { tags as t } from "https://esm.sh/@lezer/highlight@1";
+import {
+  EditorView, basicSetup, keymap, indentWithTab, markdown, markdownLanguage,
+  languages, HighlightStyle, syntaxHighlighting, tags as t,
+} from "./vendor/codemirror.js";
 
 // 色は CSS 変数で指定し、ライト/ダークは style.css 側で切り替える
 const mdHighlight = HighlightStyle.define([

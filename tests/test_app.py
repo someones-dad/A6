@@ -102,7 +102,7 @@ def test_file_crud(client):
     assert client.get("/api/files/メモ.md").status_code == 404
 
 
-@pytest.mark.parametrize("name", ["..%2Fsecret.md", "a.txt", ".hidden.md", "..%5Cx.md"])
+@pytest.mark.parametrize("name", ["..%2Fsecret.md", "a.txt", ".hidden.md", "..%5Cx.md", "a%3Ab.md", "a%3F.md", "CON.md", "nul.x.md"])
 def test_rejects_bad_names(client, name):
     assert client.put(f"/api/files/{name}", json={"content": "x"}).status_code in (400, 404)
 
@@ -162,6 +162,38 @@ def test_markdown_list_ignores_images(client):
 def test_render_keeps_relative_image_src():
     html = render("![a](images/0123456789abcdef.png)")
     assert '<img src="images/0123456789abcdef.png" alt="a">' in html
+
+
+def test_saves_with_lf(client, tmp_path):
+    client.put("/api/files/a.md", json={"content": "1\n2\n"})
+    assert (tmp_path / "a.md").read_bytes() == b"1\n2\n"
+
+
+def test_docs_dir_selection(monkeypatch, tmp_path):
+    import sys
+
+    from app.storage import default_docs_dir
+
+    monkeypatch.delenv("MARKDOWN_EDITOR_DOCS", raising=False)
+    assert default_docs_dir().name == "docs"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert default_docs_dir().name == "Markdown Editor"
+    monkeypatch.setenv("MARKDOWN_EDITOR_DOCS", str(tmp_path))
+    assert default_docs_dir() == tmp_path
+
+
+def test_frontend_is_self_contained(client):
+    """画面の部品はすべて同梱し、外部の CDN に頼らない。"""
+    import re
+
+    from app.main import STATIC_DIR
+
+    for name in ["index.html", "editor.js", "rich.js", "app.js", "scroll-sync.js"]:
+        text = (STATIC_DIR / name).read_text(encoding="utf-8")
+        assert not re.search(r"(esm\.sh|jsdelivr|unpkg)", text), name
+    res = client.get("/static/vendor/codemirror.js")
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/javascript")
 
 
 def test_index_served(client):

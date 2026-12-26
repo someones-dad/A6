@@ -1,0 +1,35 @@
+# Markdown Editor
+
+左で書いて右で確認する、Mac / Windows 用の Markdown エディタ。
+数式（KaTeX）、Mermaid 図、画像の貼り付け、双方向の同期スクロールに対応。ネット接続は不要。
+
+## 使う
+
+配布用の zip を展開し、Mac は `Markdown Editor.app`、Windows は `Markdown Editor.exe` を開く。
+Windows ではフォルダごと置いておくこと（exe だけを移動すると動かない）。
+
+- **文書の保存先**: 「書類（ドキュメント）」フォルダの中の `Markdown Editor`
+- **Mac**: Apple シリコン用。Intel Mac には未対応
+- **Windows**: Edge WebView2 ランタイムが必要（Windows 11 には標準で入っている）
+- **初回の警告**: 開発元の署名がないため、OS の警告が出る
+  - Mac: 「システム設定」→「プライバシーとセキュリティ」→「このまま開く」
+  - Windows: 「詳細情報」→「実行」
+
+## 開発
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-desktop.txt
+.venv/bin/python -m app           # ブラウザで開く（http://127.0.0.1:8000、文書は docs/）
+.venv/bin/python -m app.desktop   # 専用ウィンドウで開く
+.venv/bin/python -m pytest
+```
+
+## アプリをビルドする
+
+PyInstaller は実行した OS 用のアプリしか作れない。
+
+- **手元の OS 用**: `.venv/bin/pyinstaller --noconfirm packaging/app.spec` → `dist/`
+- **両方**: GitHub の Actions タブで「アプリのビルド」を実行する。`v1.0.0` のようなタグを push すると Releases に公開される
+
+`static/vendor/` は外部ライブラリをまとめたもの。更新するときは `frontend/` で `npm ci && npm run build` を実行する。

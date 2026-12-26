@@ -1,7 +1,7 @@
 // プレビュー内の数式 (KaTeX) と Mermaid 図をブラウザ側で描画する。
 // どちらもサイズが大きいので、文書中に出てきたときに初めて読み込む。
-const KATEX_URL = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.mjs";
-const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const KATEX_URL = "./vendor/katex.js";
+const MERMAID_URL = "./vendor/mermaid.js";
 
 let katexPromise;
 let mermaidPromise;

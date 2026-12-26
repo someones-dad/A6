@@ -1,0 +1,79 @@
+name: アプリのビルド
+
+# 手動実行（Actions タブ）か、v1.0.0 のようなタグの push で動く。
+# タグのときは、できたアプリを Releases に公開する。
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, asset: Markdown-Editor-Windows.zip }
+          - { os: macos-latest, asset: Markdown-Editor-Mac.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      MARKDOWN_EDITOR_DOCS: ${{ github.workspace }}/smoke-docs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-desktop.txt
+      - run: python -m pytest -q
+      - run: pyinstaller --noconfirm packaging/app.spec
+
+      - name: 自己診断 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist/Markdown Editor/Markdown Editor.exe" -ArgumentList "--smoke-test", "smoke.json" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host "時間切れ" }
+          Get-Content smoke.json
+          if (-not (Get-Content smoke.json -Raw | ConvertFrom-Json).ok) { exit 1 }
+      - name: 自己診断 (Mac)
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: |
+          "dist/Markdown Editor.app/Contents/MacOS/Markdown Editor" --smoke-test smoke.json
+          cat smoke.json
+          python -c "import json; assert json.load(open('smoke.json'))['ok']"
+
+      - name: 圧縮 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "dist/Markdown Editor" -DestinationPath "${{ matrix.asset }}"
+      - name: 圧縮 (Mac)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/Markdown Editor.app" "${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" *.zip --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

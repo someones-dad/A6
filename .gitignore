@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 docs/
 .DS_Store
+build/
+dist/
+node_modules/

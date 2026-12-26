@@ -7,12 +7,44 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import sys
 from pathlib import Path
 from typing import List, Optional
 
-DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
+
+def default_docs_dir() -> Path:
+    """文書の保存先。
+
+    - 環境変数 MARKDOWN_EDITOR_DOCS があればそこ
+    - 配布用アプリ: 「書類（ドキュメント）/Markdown Editor」。アプリを更新・削除しても残る
+    - 開発時（ソースから起動）: プロジェクト内の docs/
+    """
+    override = os.environ.get("MARKDOWN_EDITOR_DOCS")
+    if override:
+        return Path(override)
+    if getattr(sys, "frozen", False):
+        return _documents_folder() / "Markdown Editor"
+    return Path(__file__).resolve().parent.parent / "docs"
+
+
+def _documents_folder() -> Path:
+    if sys.platform == "win32":
+        # OneDrive などで「ドキュメント」の場所が変わっていることがあるので OS に聞く
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(260)
+        CSIDL_PERSONAL = 5
+        if ctypes.windll.shell32.SHGetFolderPathW(None, CSIDL_PERSONAL, None, 0, buf) == 0:
+            return Path(buf.value)
+    return Path.home() / "Documents"
+
+
 MAX_NAME_LENGTH = 100
+# Windows で使えない文字と予約名。Mac で作った文書も Windows で開けるよう、常に禁止する
+_FORBIDDEN_CHARS = re.compile(r'[/\\<>:"|?*\x00-\x1f]')
+_RESERVED_NAMES = re.compile(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?", re.IGNORECASE)
 
 
 class InvalidName(ValueError):
@@ -20,8 +52,8 @@ class InvalidName(ValueError):
 
 
 class Storage:
-    def __init__(self, root: Path = DOCS_DIR) -> None:
-        self.root = root.resolve()
+    def __init__(self, root: Optional[Path] = None) -> None:
+        self.root = (root or default_docs_dir()).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, name: str) -> Path:
@@ -30,9 +62,8 @@ class Storage:
             or len(name) > MAX_NAME_LENGTH
             or not name.endswith(".md")
             or name.startswith(".")
-            or "/" in name
-            or "\\" in name
-            or "\x00" in name
+            or _FORBIDDEN_CHARS.search(name)
+            or _RESERVED_NAMES.fullmatch(name)
         ):
             raise InvalidName(name)
         path = (self.root / name).resolve()
@@ -47,7 +78,9 @@ class Storage:
         return self._path(name).read_text(encoding="utf-8")
 
     def write(self, name: str, content: str) -> None:
-        self._path(name).write_text(content, encoding="utf-8")
+        # Windows でも改行を LF のまま保存する
+        with self._path(name).open("w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
 
     def delete(self, name: str) -> None:
         self._path(name).unlink()

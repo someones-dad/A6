@@ -73,7 +73,17 @@ const isDirty = () => editor.getText() !== state.savedText;
 function updateDirtyStatus() {
   setStatus(isDirty() ? "未保存の変更あり" : "保存済み", isDirty() ? "dirty" : "");
   document.title = `${isDirty() ? "● " : ""}${state.name ?? ""} - Markdown Editor`;
+  notifyDesktop();
 }
+// デスクトップ版だけ: 未保存かどうかを伝え、ウィンドウを閉じるときに確認を出してもらう
+let notifiedDirty = false;
+function notifyDesktop() {
+  const setDirty = window.pywebview?.api?.set_dirty;
+  if (!setDirty || isDirty() === notifiedDirty) return;
+  notifiedDirty = isDirty();
+  setDirty(notifiedDirty);
+}
+window.addEventListener("pywebviewready", notifyDesktop);
 
 // ---------- プレビュー ----------
 let renderTimer;
@@ -128,6 +138,7 @@ async function saveFile() {
     state.savedText = text;
     setStatus("保存しました", "ok");
     document.title = `${state.name} - Markdown Editor`;
+    notifyDesktop();
   } catch (e) {
     setStatus(`保存失敗: ${e.message}`, "error");
   }
@@ -270,6 +281,13 @@ fileSelect.addEventListener("change", async () => {
 $("save-btn").addEventListener("click", saveFile);
 $("new-btn").addEventListener("click", newFile);
 $("delete-btn").addEventListener("click", deleteFile);
+// プレビューのリンクでエディタ画面ごと移動してしまわないよう、外部リンクは別に開く
+preview.addEventListener("click", (e) => {
+  const href = e.target.closest("a")?.getAttribute("href");
+  if (!href || href.startsWith("#")) return;
+  e.preventDefault();
+  if (/^(https?:|mailto:)/i.test(href)) window.open(href, "_blank", "noopener");
+});
 window.addEventListener("beforeunload", (e) => {
   if (isDirty()) { e.preventDefault(); e.returnValue = ""; }
 });

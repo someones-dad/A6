@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 from typing import List
 
@@ -16,6 +17,11 @@ from .storage import (
     Storage,
     UnsupportedImage,
 )
+
+# Windows ではレジストリの設定しだいで .js が text/plain になり、画面が動かなくなる
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("font/woff2", ".woff2")
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -50,7 +56,7 @@ def create_app(storage: Storage = None) -> FastAPI:
         try:
             return store.exists(name)
         except InvalidName:
-            raise HTTPException(400, "ファイル名は「xxx.md」の形式にしてください")
+            raise HTTPException(400, "ファイル名は「xxx.md」の形式にしてください（\\ / : * ? \" < > | は使えません）")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
