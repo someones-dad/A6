@@ -48,7 +48,8 @@ jobs:
         run: |
           "dist/Markdown Editor.app/Contents/MacOS/Markdown Editor" --smoke-test smoke.json
           cat smoke.json
-          python -c "import json; assert json.load(open('smoke.json'))['ok']"
+          # 失敗したら、結果をログインなしで読める注記にも出す
+          python -c "import json; r = json.load(open('smoke.json')); r['ok'] or exit('::error::' + json.dumps(r, ensure_ascii=False))" 2>&1
 
       - name: 圧縮 (Windows)
         if: runner.os == 'Windows'

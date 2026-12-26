@@ -208,7 +208,11 @@ def type_js(editor: str) -> str:
 
 
 def select_all_js(editor: str) -> str:
-    return f"document.querySelector('{editor} .cm-content').focus(); document.execCommand('selectAll')"
+    # ウィンドウにフォーカスがない環境（GitHub の Mac など）でも動くよう、エディタを直接操作する
+    return f"""import('/static/vendor/codemirror.js').then(({{ EditorView }}) => {{
+  const view = EditorView.findFromDOM(document.querySelector('{editor} .cm-editor'));
+  view.dispatch({{ selection: {{ anchor: 0, head: view.state.doc.length }} }});
+}}); 0"""
 
 
 def click_js(*ids: str) -> str:
@@ -290,11 +294,11 @@ def smoke_test(window, bridge: Bridge, report_path: str) -> None:
 
         # 閉じるときに大きさが保存されるか
         report["size_at_start"] = size_at_start
-        window.resize(1000, 700)
-        wait_until(lambda: (current_size(window) or {}).get("width") == 1000, 5)
+        window.resize(900, 600)  # GitHub の小さな画面にも収まる大きさ
+        wait_until(lambda: (current_size(window) or {}).get("width") == 900, 5)
         window.events.closing.set()
         saved_size = app.state.store.load_window()
-        report["size_saved"] = (saved_size.get("width"), saved_size.get("height")) == (1000, 700)
+        report["size_saved"] = (saved_size.get("width"), saved_size.get("height")) == (900, 600)
         report["ok"] = all(v for k, v in report.items() if k != "ok" and isinstance(v, bool))
     except Exception as e:  # 診断なので、何が起きても結果を残す
         report["error"] = repr(e)
