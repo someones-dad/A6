@@ -127,13 +127,16 @@ class Bridge:
         def pick_open(token=None, folder=""):
             return self.ask(webview.FileDialog.OPEN, folder, "") if allowed(token) else None
 
+        def pick_folder(token=None, folder=""):
+            return self.ask(webview.FileDialog.FOLDER, folder, "") if allowed(token) else None
+
         def pick_save(token=None, folder="", name=""):
             return self.ask(webview.FileDialog.SAVE, folder, name) if allowed(token) else None
 
         def take_opened(token=None):
             return opened.take() if allowed(token) else []
 
-        window.expose(set_dirty, set_title, pick_open, pick_save, take_opened)
+        window.expose(set_dirty, set_title, pick_open, pick_folder, pick_save, take_opened)
 
     def _ask(self, kind, folder: str, name: str) -> Optional[str]:
         result = self.window.create_file_dialog(kind, directory=folder or "", save_filename=name or "")
@@ -255,6 +258,10 @@ OPENED_JS = """(() => ({
   active: document.getElementById('tab-text').getAttribute('aria-selected'),
   text: document.querySelector('#text-editor .cm-content').textContent,
 }))()"""
+SEARCH_JS = """(() => ({
+  hits: [...document.querySelectorAll('.hit')].map(e => e.textContent),
+  status: document.getElementById('find-status').textContent,
+}))()"""
 MARKED_JS = "!!(CSS.highlights?.size || document.querySelector('#preview .selection-mark'))"
 HTML_MARKED_JS = "document.getElementById('html-preview').dataset.title === 'marked'"
 
@@ -369,6 +376,22 @@ def smoke_test(window, bridge: Bridge, opened: OpenedFiles, report_path: str) ->
             send_open_request(opened, str(note))
             expected = {"name": note.name, "active": "true", "text": "ダブルクリック"}
             report["double_click_opened"] = wait_until(lambda: window.evaluate_js(OPENED_JS) == expected, 5)
+
+            # フォルダ内検索と、結果からのファイルの表示
+            (site / "sub").mkdir()
+            (site / "sub" / "sjis.txt").write_bytes("一行目\r\nさがす 探す".encode("cp932"))
+            window.evaluate_js(
+                f"window.dispatchEvent(new CustomEvent('find-in-folder', {{detail: {json.dumps(str(site))}}}));"
+                "document.getElementById('find-text').value = '探す';" + click_js("find-folder-btn")
+            )
+            report["folder_searched"] = wait_until(
+                lambda: (window.evaluate_js(SEARCH_JS) or {}).get("hits") == ["2さがす 探す"], 10
+            )
+            report["search_page"] = window.evaluate_js(SEARCH_JS)
+            window.evaluate_js("document.querySelector('.hit')?.click()")
+            report["search_opened"] = wait_until(
+                lambda: (window.evaluate_js(OPENED_JS) or {}).get("name") == "sjis.txt", 5
+            )
 
         # 閉じるときに大きさが保存されるか
         report["size_at_start"] = size_at_start

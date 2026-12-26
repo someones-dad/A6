@@ -23,7 +23,11 @@ def read_text(path: Path) -> Tuple[str, str]:
     """(本文, 文字コード) を返す。テキストとして読めなければ NotText。"""
     if path.stat().st_size > MAX_TEXT_BYTES:
         raise NotText("10MB を超えるファイルは開けません")
-    data = path.read_bytes()
+    return decode(path.read_bytes())
+
+
+def decode(data: bytes) -> Tuple[str, str]:
+    """(本文, 文字コード) を返す。テキストとして読めなければ NotText。"""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         candidates = ["utf-16"]
     elif b"\x00" in data:

@@ -1,9 +1,11 @@
 // 上部のタブによる機能の切り替え。各モードの未保存状態をまとめて扱う。
 // 切り替えても、それぞれの編集内容はそのまま残る。
 import { desktop } from "./api.js";
-import { extension } from "./documents.js";
+import { extension, samePath } from "./documents.js";
 
-// 名前 → { title(), path(), isDirty(), open(path), onShow?() }
+// 名前 → { title(), path(), isDirty(), open(path), onShow?(), select?(path), target, documents() }
+// target: 表示中の文書（editor.js の searchTarget）
+// documents(): 開いている文書 [{ name, path, text, active }]。active は、そのモードで表示中のもの
 const modes = {};
 let active = "markdown";
 let sent = {};
@@ -56,7 +58,27 @@ export async function openPath(path) {
   await modes[name].open(path);
 }
 
-const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
+// ---------- 検索・置換から使う ----------
+export const activeTarget = () => modes[active].target;
+export const activePath = () => modes[active].path() ?? null;
+export const openDocuments = () => Object.entries(modes).flatMap(([mode, m]) =>
+  m.documents().map((d) => ({ ...d, mode, active: d.active && mode === active })));
+
+/** 文書を表示して target を返す。既に開いていれば読み直さない。開くのを取り消されたら null */
+export async function reveal({ mode, path }) {
+  const found = openDocuments().find((d) => (path ? d.path && samePath(d.path, path) : d.mode === mode && !d.path));
+  if (found) {
+    if (active !== found.mode) showMode(found.mode);
+    modes[active].select?.(found.path);
+  } else {
+    if (!path) throw new Error("この文書は、もう開かれていません");
+    await openPath(path);
+    if (!activePath() || !samePath(activePath(), path)) return null;
+  }
+  return activeTarget();
+}
+
+const tabs = [...document.querySelectorAll('.toolbar .tabs [role="tab"]')];
 tabs.forEach((tab, i) => {
   tab.addEventListener("click", () => showMode(tab.dataset.mode));
   tab.addEventListener("keydown", (e) => {

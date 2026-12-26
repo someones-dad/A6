@@ -54,9 +54,13 @@ const shell = registerMode("html", {
   open,
   select(path) {
     const found = buffers.find((b) => b.doc.path === path);
-    if (found) show(found);
+    if (found && found !== current) show(found);
     return Boolean(found);
   },
+  target: editor.target,
+  // 手を付けていない見本は、検索の対象にしない
+  documents: () => buffers.filter((b) => b.doc.path || isBufferDirty(b))
+    .map((b) => ({ name: b.doc.name ?? "無題.html", path: b.doc.path, text: textOf(b), active: b === current })),
   onShow() {
     editor.focus();
     if (!frame) refreshPreview({ run: true });

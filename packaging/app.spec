@@ -22,7 +22,7 @@ if sys.platform == "darwin":
         name=f"{NAME}.app",
         icon=ICON,
         bundle_identifier="io.github.someones-dad.markdown-editor",
-        version="1.4.0",
+        version="1.5.0",
         info_plist={
             # Finder の「このアプリケーションで開く」に出す。txt のほか、md や py などの文字ファイルも含む。
             # Alternate: 入れただけでは既定のアプリにならず、使う人が選んだときだけ切り替わる

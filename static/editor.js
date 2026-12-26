@@ -55,6 +55,27 @@ export const theme = EditorView.theme({
 export const selectionsOf = (state) =>
   state.selection.ranges.filter((r) => !r.empty).map(({ from, to }) => ({ from, to }));
 
+/** 検索・置換（find.js）が文書を扱うための窓口 */
+export const searchTarget = (view) => ({
+  getText: () => view.state.doc.toString(),
+  selection: () => {
+    const { from, to } = view.state.selection.main;
+    return { from, to };
+  },
+  select(from, to) {
+    const { length } = view.state.doc;
+    const [anchor, head] = [Math.min(from, length), Math.min(to, length)];
+    view.dispatch({
+      selection: { anchor, head },
+      effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+      userEvent: "select.search",
+    });
+  },
+  /** changes: [{ from, to, insert }]。まとめて 1 回の「元に戻す」で戻せる */
+  replace: (changes) => view.dispatch({ changes, userEvent: "input.replace" }),
+  focus: () => view.focus(),
+});
+
 const HIDDEN = new Set([
   "HeaderMark", "QuoteMark", "ListMark", "LinkMark", "EmphasisMark", "StrikethroughMark", "CodeMark", "CodeInfo",
   "TaskMarker", "TableDelimiter", "LinkTitle", "LinkLabel", "LinkReference", "HTMLTag", "Comment", "CommentBlock",
@@ -158,6 +179,7 @@ export function createEditor(parent, { onChange, onSave, onScroll, onSelect, onI
       view.scrollDOM.scrollTop = 0;
     },
     focus: () => view.focus(),
+    target: searchTarget(view),
     lineCount: () => view.state.doc.lines,
     /** 0 始まりの行番号（小数部は行内の位置）が画面最上部に来るようスクロールする */
     scrollToLine(line) {

@@ -54,6 +54,7 @@
       <span id="text-name" class="file-name"></span>
       <span id="text-status" class="status" role="status"></span>
     </div>
+    <button id="search-btn" type="button" title="検索（Ctrl+F / Cmd+F）、フォルダ内検索（Ctrl+Shift+F / Cmd+Shift+F）">検索</button>
     <div class="view">
       <button id="view-btn" type="button" aria-expanded="false" aria-controls="view-menu">表示</button>
       <div id="view-menu" class="menu" hidden></div>
@@ -70,10 +71,12 @@
     <div id="explorer-menu" class="menu context-menu" role="menu" hidden>
       <button type="button" role="menuitem" data-copy="path">パスをコピー</button>
       <button type="button" role="menuitem" data-copy="name">名前をコピー</button>
+      <button type="button" role="menuitem" data-search>このフォルダ内を検索</button>
     </div>
     <p id="explorer-message" class="explorer-message" role="status"></p>
   </aside>
   <div id="explorer-resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="ファイル一覧の幅" tabindex="0"></div>
+  <div class="center">
   <main class="workspace">
     <div id="mode-markdown" class="mode panes" role="tabpanel" aria-labelledby="tab-markdown">
       <section id="editor" class="pane editor-pane" aria-label="エディタ"></section>
@@ -101,7 +104,71 @@
       </footer>
     </div>
   </main>
+  <div id="results-resizer" class="resizer horizontal" role="separator" aria-orientation="horizontal" aria-label="検索結果の高さ" tabindex="0" hidden></div>
+  <section id="results" class="results" aria-label="検索結果" hidden>
+    <div class="results-head">
+      <strong>検索結果</strong>
+      <span id="results-message" role="status"></span>
+      <button id="results-prev" type="button" title="前の結果（Shift+F4）" aria-label="前の結果">↑</button>
+      <button id="results-next" type="button" title="次の結果（F4）" aria-label="次の結果">↓</button>
+      <button id="results-clear" type="button">消去</button>
+      <button id="results-close" type="button" title="閉じる" aria-label="検索結果を閉じる">×</button>
+    </div>
+    <div id="results-list" class="results-list"></div>
+  </section>
   </div>
+  </div>
+  <section id="find" class="find" role="dialog" aria-label="検索と置換" hidden>
+    <div id="find-head" class="find-head">
+      <div class="tabs" role="tablist" aria-label="検索の種類">
+        <button role="tab" type="button" data-view="find" title="Ctrl+F / Cmd+F">検索</button>
+        <button role="tab" type="button" data-view="replace" title="Ctrl+H / Cmd+Option+F">置換</button>
+        <button role="tab" type="button" data-view="folder" title="Ctrl+Shift+F / Cmd+Shift+F">フォルダ内検索</button>
+      </div>
+      <button id="find-close-btn" type="button" title="閉じる（Esc）" aria-label="閉じる">×</button>
+    </div>
+    <form id="find-form" autocomplete="off">
+      <label class="field"><span>検索する文字列</span><input id="find-text" type="text" list="find-history" spellcheck="false" autocapitalize="off" autocorrect="off"></label>
+      <datalist id="find-history"></datalist>
+      <label class="field" data-views="replace"><span>置換後の文字列</span><input id="find-replacement" type="text" spellcheck="false" autocapitalize="off" autocorrect="off"></label>
+      <label class="field" data-views="folder" title="例: *.py *.txt　!*.log（除くファイル）　!\build（直下の除くフォルダ）　!+\node_modules（全階層の除くフォルダ）"><span>ファイルの種類</span><input id="find-filters" type="text" list="find-filter-list" spellcheck="false" autocapitalize="off" autocorrect="off"></label>
+      <datalist id="find-filter-list"></datalist>
+      <div class="field" data-views="folder">
+        <label for="find-folder">フォルダ</label><input id="find-folder" type="text" spellcheck="false" autocapitalize="off" autocorrect="off">
+        <button id="find-pick-btn" type="button" title="フォルダを選ぶ" hidden>…</button>
+        <button id="find-here-btn" type="button" title="いま開いている文書のフォルダにする">文書の場所</button>
+      </div>
+      <div class="find-options">
+        <fieldset>
+          <legend>条件</legend>
+          <label><input id="find-word" type="checkbox">単語単位で検索</label>
+          <label><input id="find-matchCase" type="checkbox">大文字と小文字を区別</label>
+          <label data-views="find replace"><input id="find-wrap" type="checkbox">末尾まで来たら先頭に戻る</label>
+          <label data-views="find replace"><input id="find-backward" type="checkbox">上に向かって検索</label>
+          <label data-views="find replace" title="件数・すべて検索・すべて置換の対象を、選択範囲に限る"><input id="find-inSelection" type="checkbox">選択範囲のみ</label>
+          <label data-views="folder"><input id="find-subfolders" type="checkbox">サブフォルダも検索</label>
+          <label data-views="folder"><input id="find-hidden" type="checkbox">隠しフォルダも検索</label>
+        </fieldset>
+        <fieldset>
+          <legend>検索モード</legend>
+          <label><input name="find-mode" type="radio" value="normal">標準</label>
+          <label><input name="find-mode" type="radio" value="extended">拡張（\n, \t, \x41 など）</label>
+          <label><input name="find-mode" type="radio" value="regex">正規表現</label>
+          <label class="sub"><input id="find-dotAll" type="checkbox">. を改行にも一致させる</label>
+        </fieldset>
+      </div>
+      <div class="find-actions">
+        <button id="find-next-btn" type="button" class="primary" data-views="find replace" title="Enter / F3（逆方向は Shift+F3）">次を検索</button>
+        <button id="find-replace-btn" type="button" data-views="replace">置換</button>
+        <button id="find-replace-all-btn" type="button" data-views="replace">すべて置換</button>
+        <button id="find-count-btn" type="button" data-views="find">件数</button>
+        <button id="find-list-btn" type="button" data-views="find" title="この文書の一致箇所を一覧にする">すべて検索</button>
+        <button id="find-list-all-btn" type="button" data-views="find" title="3 つのタブで開いている文書の一致箇所を一覧にする">開いている全文書</button>
+        <button id="find-folder-btn" type="button" class="primary" data-views="folder">すべて検索</button>
+      </div>
+    </form>
+    <p id="find-status" class="find-status" role="status"></p>
+  </section>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>

@@ -12,6 +12,11 @@ export const newDocument = (path = null) => ({
 
 export const baseName = (path) => path.split(/[\\/]/).pop();
 export const dirName = (path) => path.replace(/[\\/][^\\/]*$/, "") || "/";
+/** Windows では大文字と小文字、/ と \ を区別しない */
+export const samePath = (a, b) => {
+  const plain = (p) => (/^[a-z]:|^\\\\/i.test(p) ? p.replaceAll("/", "\\").toLowerCase() : p);
+  return plain(a) === plain(b);
+};
 export const extension = (name) => name.match(/\.([^.\\/]+)$/)?.[1].toLowerCase() ?? "";
 
 /** { doc, text } を返す。改行は LF にそろえ、元の改行は doc.eol に残す。missing: ファイルがない */

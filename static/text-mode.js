@@ -20,6 +20,9 @@ const shell = registerMode("text", {
   path: () => doc.path,
   isDirty,
   open,
+  target: editor.target,
+  documents: () => (doc.path || isDirty()
+    ? [{ name: doc.name, path: doc.path, text: editor.getText(), active: true }] : []),
   onShow: () => editor.focus(),
 });
 const setStatus = createStatus($("status"), showSaved);

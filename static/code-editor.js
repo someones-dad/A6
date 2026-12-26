@@ -3,7 +3,7 @@ import {
   EditorState, EditorView, Compartment, basicSetup, keymap, indentWithTab, indentUnit,
   HighlightStyle, LanguageDescription, languages, syntaxHighlighting, tags as t,
 } from "./vendor/codemirror.js";
-import { codeTags, selectionsOf, theme } from "./editor.js";
+import { codeTags, searchTarget, selectionsOf, theme } from "./editor.js";
 
 const highlight = HighlightStyle.define([
   ...codeTags,
@@ -125,5 +125,6 @@ export function createCodeEditor(parent, { onChange, onCursor, onSelect = () => 
     },
     selections: () => selectionsOf(view.state),
     focus: () => view.focus(),
+    target: searchTarget(view),
   };
 }

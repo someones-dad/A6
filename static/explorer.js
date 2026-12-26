@@ -29,7 +29,7 @@ function createItem({ name, path, dir }, level) {
   row.setAttribute("aria-level", level);
   row.tabIndex = -1;
   row.dataset.path = path;
-  row.title = `${path}\n（右クリックでパスをコピー）`;
+  row.title = `${path}\n（右クリックでパスのコピーなど）`;
   row.style.setProperty("--level", level - 1);
   row.append(Object.assign(document.createElement("span"), { className: "name", textContent: name }));
   if (dir) row.setAttribute("aria-expanded", "false");
@@ -135,6 +135,7 @@ function openMenu(row, x, y) {
   menuRow = row;
   focusRow(row);
   menu.hidden = false;
+  menu.querySelector("[data-search]").hidden = !row.classList.contains("dir");
   menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
   menu.querySelector("button").focus();
@@ -152,6 +153,11 @@ tree.addEventListener("contextmenu", (e) => {
   openMenu(row, e.clientX || box.left + 24, e.clientY || box.bottom);
 });
 menu.addEventListener("click", (e) => {
+  if (e.target.closest("[data-search]")) {
+    closeMenu();
+    window.dispatchEvent(new CustomEvent("find-in-folder", { detail: menuRow.dataset.path }));
+    return;
+  }
   const what = e.target.closest("button")?.dataset.copy;
   if (!what) return;
   const { path } = menuRow.dataset;
@@ -159,7 +165,7 @@ menu.addEventListener("click", (e) => {
   copy(what === "name" ? path.split(/[\\/]/).filter(Boolean).pop() ?? path : path);
 });
 menu.addEventListener("keydown", (e) => {
-  const buttons = [...menu.querySelectorAll("button")];
+  const buttons = [...menu.querySelectorAll("button:not([hidden])")];
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
   if (step) buttons[(buttons.indexOf(document.activeElement) + step + buttons.length) % buttons.length].focus();
   else if (e.key === "Escape") closeMenu({ refocus: true });

@@ -8,11 +8,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import files, renderer
+from . import files, renderer, search
 from .preview import Previews, media_type
 from .storage import (
     MAX_IMAGE_BYTES,
@@ -68,6 +75,16 @@ class WriteRequest(BaseModel):
     encoding: str = "utf-8"
     mtime: Optional[str] = None
     force: bool = False
+
+
+class SearchRequest(BaseModel):
+    folder: str
+    filters: str = ""
+    subfolders: bool = True
+    hidden: bool = False
+    literal: Optional[str] = None
+    match_case: bool = False
+    always: List[str] = []
 
 
 class PreviewRequest(BaseModel):
@@ -217,6 +234,13 @@ def create_app(storage: Storage = None) -> FastAPI:
     def fs_write(req: WriteRequest) -> Dict[str, Any]:
         return files.write_file(req.path, req.text, req.encoding, req.mtime, req.force)
 
+    @app.post("/api/search")
+    def fs_search(req: SearchRequest) -> StreamingResponse:
+        """フォルダ内検索の対象を 1 行に 1 件の JSON で流す。接続が切れたら読むのをやめる。"""
+        found = search.find_files(**req.model_dump())
+        lines = (json.dumps(item, ensure_ascii=False).encode("utf-8", "replace") + b"\n" for item in found)
+        return StreamingResponse(lines, media_type="application/x-ndjson")
+
     # ---------- HTML プレビュー ----------
     @app.post("/api/preview")
     def update_preview(req: PreviewRequest, request: Request) -> Dict[str, str]:
@@ -237,7 +261,7 @@ def create_app(storage: Storage = None) -> FastAPI:
     # ---------- 表示設定 ----------
     @app.put("/api/settings", status_code=204)
     def save_settings(settings: Dict[str, Any]) -> Response:
-        if len(json.dumps(settings)) > 10_000:
+        if len(json.dumps(settings)) > 50_000:  # 検索の履歴も入る
             raise HTTPException(413, "設定が大きすぎます")
         store.save_settings(settings)
         return Response(status_code=204)

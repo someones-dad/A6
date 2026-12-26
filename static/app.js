@@ -9,6 +9,7 @@ import { dirName, readDocument, saveDocument } from "./documents.js";
 import { places } from "./explorer.js";
 import { registerMode, showMode } from "./modes.js";
 import { watchOpenedFiles } from "./opened-files.js";
+import "./find.js";
 import "./html-mode.js";
 import "./text-mode.js";
 
@@ -66,11 +67,15 @@ function updateDirtyStatus() {
   shell.refresh();
 }
 const libraryPath = (name) => state.library + (state.library.includes("\\") ? "\\" : "/") + name;
+const currentPath = () => state.doc?.path ?? (state.library && state.name ? libraryPath(state.name) : null);
 const shell = registerMode("markdown", {
   title: () => state.name,
-  path: () => state.doc?.path ?? (state.library && state.name ? libraryPath(state.name) : null),
+  path: currentPath,
   isDirty,
   open,
+  get target() { return editor.target; },
+  documents: () => (state.name
+    ? [{ name: state.name, path: currentPath(), text: editor.getText(), active: true }] : []),
 });
 
 // ---------- プレビュー ----------
