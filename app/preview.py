@@ -30,20 +30,14 @@ _REFERENCES = re.compile(
     re.IGNORECASE,
 )
 
-# 枠の中で動かす補助。スクロール位置を更新後も保ち、エラーを画面に知らせる。
-# 利用者のコードの行番号がずれないよう、改行を入れずに差し込む
-_HELPER = (
-    "<script>(()=>{const k='md-editor-scroll:'+location.pathname,"
-    "send=(type,text)=>parent.postMessage({source:'md-editor-preview',type,text:String(text)},'*');"
-    "addEventListener('error',e=>send('error',e.message?e.message+(e.lineno?'（'+e.lineno+' 行目）':''):"
-    "'読み込めません: '+(e.target.src||e.target.href||'')),true);"
-    "addEventListener('unhandledrejection',e=>send('error',e.reason));"
-    "const ce=console.error;console.error=(...a)=>{send('error',a.join(' '));ce.apply(console,a)};"
-    "addEventListener('scroll',()=>{try{sessionStorage.setItem(k,scrollX+','+scrollY)}catch{}},{passive:true});"
-    "addEventListener('load',()=>{try{const p=(sessionStorage.getItem(k)||'').split(',');"
-    "if(p.length===2)scrollTo({left:+p[0],top:+p[1],behavior:'instant'})}catch{}send('load',document.title)});"
-    "document.currentScript.remove()})()</script>"
-)
+def _load_helper() -> str:
+    """枠の中で動かす補助。利用者のコードの行番号がずれないよう、改行を入れずに差し込む。"""
+    source = (Path(__file__).resolve().parent.parent / "static" / "preview-helper.js").read_text(encoding="utf-8")
+    lines = (line.strip() for line in source.splitlines())
+    return "<script>" + " ".join(line for line in lines if line and not line.startswith("//")) + "</script>"
+
+
+_HELPER = _load_helper()
 
 
 def _key(path: Path) -> str:

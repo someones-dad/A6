@@ -3,7 +3,7 @@ import {
   EditorState, EditorView, Compartment, basicSetup, keymap, indentWithTab, indentUnit,
   HighlightStyle, LanguageDescription, languages, syntaxHighlighting, tags as t,
 } from "./vendor/codemirror.js";
-import { codeTags, theme } from "./editor.js";
+import { codeTags, selectionsOf, theme } from "./editor.js";
 
 const highlight = HighlightStyle.define([
   ...codeTags,
@@ -61,9 +61,9 @@ export function detectIndent(text, language) {
 
 /**
  * @param {HTMLElement} parent
- * @param {{ onChange: () => void, onCursor: (line: number, column: number) => void }} handlers
+ * @param {{ onChange: () => void, onCursor: (line: number, column: number) => void, onSelect?: () => void }} handlers
  */
-export function createCodeEditor(parent, { onChange, onCursor }) {
+export function createCodeEditor(parent, { onChange, onCursor, onSelect = () => {} }) {
   const languageSlot = new Compartment();
   const indentSlot = new Compartment();
   const wrapSlot = new Compartment();
@@ -79,7 +79,7 @@ export function createCodeEditor(parent, { onChange, onCursor }) {
     wrapSlot.of([]),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) onChange();
-      if (update.docChanged || update.selectionSet) reportCursor(update.state);
+      if (update.docChanged || update.selectionSet) { reportCursor(update.state); onSelect(); }
     }),
   ];
   function reportCursor(state) {
@@ -123,6 +123,7 @@ export function createCodeEditor(parent, { onChange, onCursor }) {
       view.scrollDOM.scrollTop = scroll;
       reportCursor(view.state);
     },
+    selections: () => selectionsOf(view.state),
     focus: () => view.focus(),
   };
 }

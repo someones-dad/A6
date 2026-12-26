@@ -110,6 +110,7 @@ def _guard_access(app: FastAPI) -> None:
 def create_app(storage: Storage = None) -> FastAPI:
     store = storage or Storage()
     app = FastAPI(title="Markdown Editor")
+    app.state.store = store
     app.state.token = secrets.token_urlsafe(32)
     app.state.launch_key = None  # デスクトップ版が設定する。画面を開けるのを自分だけにする
     _guard_access(app)

@@ -1,6 +1,7 @@
 import { createEditor } from "./editor.js";
 import { enhancePreview } from "./rich.js";
 import { createScrollSync } from "./scroll-sync.js";
+import { createSelectionMark } from "./selection-mark.js";
 import "./settings.js";
 import { api, post } from "./api.js";
 import { confirmDiscard, createExclusive, createStatus } from "./common.js";
@@ -92,7 +93,9 @@ async function renderPreview(text) {
     preview.replaceChildren(content.content);
     scrollSync.refresh();
     await enhancePreview(preview); // 数式・Mermaid 図を描画
-    if (seq === renderSeq) scrollSync.refresh(); // 図の高さが変わるので合わせ直す
+    if (seq !== renderSeq) return;
+    selectionMark.rendered(text);
+    scrollSync.refresh(); // 図の高さが変わるので合わせ直す
   } catch (e) {
     setStatus(`プレビュー失敗: ${e.message}`, "error");
   }
@@ -237,8 +240,10 @@ const editor = createEditor($("editor"), {
   },
   onSave: saveFile,
   onScroll: (line) => scrollSync.fromEditor(line),
+  onSelect: () => selectionMark.changed(),
   onImageFiles: insertImages,
 });
+const selectionMark = createSelectionMark({ preview, editor });
 
 const scrollSync = createScrollSync({
   editorEl: $("editor"),

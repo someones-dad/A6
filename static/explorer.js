@@ -29,7 +29,7 @@ function createItem({ name, path, dir }, level) {
   row.setAttribute("aria-level", level);
   row.tabIndex = -1;
   row.dataset.path = path;
-  row.title = path;
+  row.title = `${path}\n（右クリックでパスをコピー）`;
   row.style.setProperty("--level", level - 1);
   row.append(Object.assign(document.createElement("span"), { className: "name", textContent: name }));
   if (dir) row.setAttribute("aria-expanded", "false");
@@ -110,8 +110,79 @@ tree.addEventListener("click", (e) => {
   const row = e.target.closest(".row");
   if (row) activate(row);
 });
+
+// ---------- パスのコピー ----------
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch { // クリップボードの機能が使えない環境向けの、昔からの方法
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    area.style.cssText = "position:fixed;opacity:0";
+    const focused = document.activeElement;
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand("copy");
+    area.remove();
+    focused?.focus();
+    if (!done) return say("コピーできませんでした");
+  }
+  say(`コピーしました: ${text}`, "info");
+}
+
+const menu = document.getElementById("explorer-menu");
+let menuRow = null;
+function openMenu(row, x, y) {
+  menuRow = row;
+  focusRow(row);
+  menu.hidden = false;
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.querySelector("button").focus();
+}
+function closeMenu({ refocus = false } = {}) {
+  if (menu.hidden) return;
+  menu.hidden = true;
+  if (refocus) menuRow?.focus();
+}
+tree.addEventListener("contextmenu", (e) => {
+  const row = e.target.closest(".row");
+  if (!row) return;
+  e.preventDefault();
+  const box = row.getBoundingClientRect(); // キーボードから開いたときは座標がない
+  openMenu(row, e.clientX || box.left + 24, e.clientY || box.bottom);
+});
+menu.addEventListener("click", (e) => {
+  const what = e.target.closest("button")?.dataset.copy;
+  if (!what) return;
+  const { path } = menuRow.dataset;
+  closeMenu({ refocus: true });
+  copy(what === "name" ? path.split(/[\\/]/).filter(Boolean).pop() ?? path : path);
+});
+menu.addEventListener("keydown", (e) => {
+  const buttons = [...menu.querySelectorAll("button")];
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (step) buttons[(buttons.indexOf(document.activeElement) + step + buttons.length) % buttons.length].focus();
+  else if (e.key === "Escape") closeMenu({ refocus: true });
+  else return;
+  e.preventDefault();
+});
+document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) closeMenu(); });
+window.addEventListener("blur", () => closeMenu());
+tree.addEventListener("scroll", () => closeMenu());
+
 tree.addEventListener("keydown", (e) => {
   const row = e.target.closest(".row");
+  if (row && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c") {
+    e.preventDefault();
+    copy(row.dataset.path);
+    return;
+  }
+  if (row && e.shiftKey && e.key === "F10") {
+    e.preventDefault();
+    const box = row.getBoundingClientRect();
+    openMenu(row, box.left + 24, box.bottom);
+    return;
+  }
   if (!row || e.metaKey || e.ctrlKey || e.altKey) return;
   const all = rows();
   const index = all.indexOf(row);

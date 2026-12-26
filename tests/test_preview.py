@@ -114,3 +114,9 @@ def test_helper_position(html, start):
     result = add_helper(html)
     assert result.startswith(start)
     assert result.count("\n") == html.count("\n")  # 行番号がずれない
+
+
+def test_helper_is_one_line_without_comments():
+    from app.preview import _HELPER
+
+    assert "\n" not in _HELPER and " // " not in _HELPER

@@ -3,7 +3,7 @@
 // エディタ実装を差し替えるときはここだけ直せばよい。
 import {
   EditorView, basicSetup, keymap, indentWithTab, markdown, markdownLanguage,
-  languages, HighlightStyle, syntaxHighlighting, tags as t,
+  languages, HighlightStyle, syntaxHighlighting, ensureSyntaxTree, syntaxTree, tags as t,
 } from "./vendor/codemirror.js";
 
 // プログラミング言語の色分け（テキストエディタと、Markdown のコードブロックで共用）
@@ -51,6 +51,44 @@ export const theme = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--bg-sub)", color: "var(--fg)" },
 });
 
+/** 選択中の範囲（カーソルだけの場合は含めない） */
+export const selectionsOf = (state) =>
+  state.selection.ranges.filter((r) => !r.empty).map(({ from, to }) => ({ from, to }));
+
+const HIDDEN = new Set([
+  "HeaderMark", "QuoteMark", "ListMark", "LinkMark", "EmphasisMark", "StrikethroughMark", "CodeMark", "CodeInfo",
+  "TaskMarker", "TableDelimiter", "LinkTitle", "LinkLabel", "LinkReference", "HTMLTag", "Comment", "CommentBlock",
+]);
+/** from〜to のうち、表示されない記号の範囲 (hidden) と、画像の記法の範囲 (images) */
+function markdownSyntax(state, from, to) {
+  const hidden = [];
+  const images = [];
+  (ensureSyntaxTree(state, to, 100) ?? syntaxTree(state)).iterate({
+    from,
+    to,
+    enter(node) {
+      const { name } = node;
+      if (name === "FencedCode") { // コードの中身は、その言語の構文木になっているので立ち入らない
+        for (const mark of ["CodeMark", "CodeInfo"]) {
+          for (const n of node.node.getChildren(mark)) hidden.push([n.from, n.to]);
+        }
+        return false;
+      }
+      if (name === "LinkReference") { // 脚注の定義 [^1]: … もこの種類になる。本文は表示される
+        const mark = state.sliceDoc(node.from, node.to).match(/^\[\^[^\]]*\]:/);
+        if (mark) { hidden.push([node.from, node.from + mark[0].length]); return false; }
+      }
+      if (name === "Image") images.push([node.from, node.to]);
+      if (name === "Escape") { hidden.push([node.from, node.from + 1]); return false; }
+      const linkTarget = name === "URL" && ["Link", "Image"].includes(node.node.parent?.name);
+      if (name !== "Image" && !linkTarget && !HIDDEN.has(name)) return true;
+      hidden.push([node.from, node.to]);
+      return false;
+    },
+  });
+  return { hidden: hidden.sort((a, b) => a[0] - b[0]), images };
+}
+
 const imageFiles = (dataTransfer) =>
   [...(dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
 
@@ -60,10 +98,11 @@ const imageFiles = (dataTransfer) =>
  *   onChange: (text: string) => void,
  *   onSave: () => void,
  *   onScroll: (topLine: number) => void,
+ *   onSelect: () => void,
  *   onImageFiles: (files: File[], at: {from: number, to: number}) => void,
  * }} handlers
  */
-export function createEditor(parent, { onChange, onSave, onScroll, onImageFiles }) {
+export function createEditor(parent, { onChange, onSave, onScroll, onSelect, onImageFiles }) {
   const view = new EditorView({
     parent,
     extensions: [
@@ -78,6 +117,7 @@ export function createEditor(parent, { onChange, onSave, onScroll, onImageFiles 
       theme,
       EditorView.updateListener.of((update) => {
         if (update.docChanged) onChange(update.state.doc.toString());
+        if (update.docChanged || update.selectionSet) onSelect();
       }),
       // 画像の貼り付け・ドロップ。画像以外（普通のテキスト）は CodeMirror の標準処理に任せる
       EditorView.domEventHandlers({
@@ -130,6 +170,8 @@ export function createEditor(parent, { onChange, onSave, onScroll, onImageFiles 
       const block = view.lineBlockAt(doc.line(n + 1).from);
       view.scrollDOM.scrollTop = block.top + block.height * (line - n);
     },
+    selections: () => selectionsOf(view.state),
+    syntax: (from, to) => markdownSyntax(view.state, from, to),
     /** 現在の選択範囲 */
     selection: () => {
       const { from, to } = view.state.selection.main;

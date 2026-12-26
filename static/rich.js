@@ -40,7 +40,9 @@ async function renderMath(root) {
   for (const el of nodes) {
     if (!el.isConnected) continue;
     const displayMode = el.classList.contains("block") || el.classList.contains("display");
-    katex.render(el.textContent.trim(), el, {
+    const tex = el.textContent.trim();
+    el.dataset.tex = tex; // 選択箇所との対応づけに使う
+    katex.render(tex, el, {
       displayMode,
       throwOnError: false, // 書きかけの式は赤字で表示するだけにする
       output: "htmlAndMathml",

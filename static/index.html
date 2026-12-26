@@ -67,6 +67,10 @@
       <button id="explorer-reload" type="button" title="一覧を読み直す" aria-label="一覧を読み直す">↻</button>
     </div>
     <ul id="tree" class="tree" role="tree" aria-label="ファイル"></ul>
+    <div id="explorer-menu" class="menu context-menu" role="menu" hidden>
+      <button type="button" role="menuitem" data-copy="path">パスをコピー</button>
+      <button type="button" role="menuitem" data-copy="name">名前をコピー</button>
+    </div>
     <p id="explorer-message" class="explorer-message" role="status"></p>
   </aside>
   <div id="explorer-resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="ファイル一覧の幅" tabindex="0"></div>

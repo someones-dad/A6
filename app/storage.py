@@ -96,14 +96,21 @@ class Storage:
         return self.root / ".settings.json"
 
     def load_settings(self) -> Dict[str, Any]:
-        try:
-            settings = json.loads(self._settings_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return settings if isinstance(settings, dict) else {}
+        return _load_json(self._settings_path)
 
     def save_settings(self, settings: Dict[str, Any]) -> None:
         self._settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # ウィンドウの大きさ。画面側が書く設定と書き込みがぶつからないよう、別のファイルにする
+    @property
+    def _window_path(self) -> Path:
+        return self.root / ".window.json"
+
+    def load_window(self) -> Dict[str, Any]:
+        return _load_json(self._window_path)
+
+    def save_window(self, window: Dict[str, Any]) -> None:
+        self._window_path.write_text(json.dumps(window), encoding="utf-8")
 
     # ---------- 画像 (docs/images/) ----------
     @property
@@ -132,6 +139,14 @@ class Storage:
         if not _IMAGE_NAME.fullmatch(name):
             raise InvalidName(name)
         return self.images_dir / name
+
+
+def _load_json(path: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 IMAGES_SUBDIR = "images"

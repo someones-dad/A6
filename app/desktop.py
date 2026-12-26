@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 import uvicorn
 import webview
@@ -22,6 +22,8 @@ import webview.util
 from app.main import app
 
 TITLE = "Markdown Editor"
+DEFAULT_SIZE = (1280, 820)
+MIN_SIZE = (640, 420)
 LOCALIZATION = {
     "global.quitConfirmation": "保存していない変更があります。破棄して終了しますか？",
     "global.ok": "OK",
@@ -104,6 +106,61 @@ def start_server() -> str:
     return f"http://127.0.0.1:{sock.getsockname()[1]}/?k={app.state.launch_key}"
 
 
+# ---------- ウィンドウの大きさ ----------
+def initial_size(saved: Dict[str, Any], screen=None) -> Dict[str, Any]:
+    """前回の大きさ。記録がないか壊れていれば既定値にし、今の画面からはみ出す分は縮める。"""
+    size = []
+    limits = (screen.width, screen.height) if screen else (None, None)
+    for key, default, least, limit in zip(("width", "height"), DEFAULT_SIZE, MIN_SIZE, limits):
+        value = saved.get(key)
+        if type(value) is not int or value < least:
+            value = default
+        size.append(max(min(value, limit), least) if limit else value)
+    return {"width": size[0], "height": size[1], "maximized": saved.get("maximized") is True}
+
+
+def current_size(window) -> Optional[Dict[str, Any]]:
+    """いまの大きさ。最大化中は、元に戻したときの大きさと最大化していることを返す。
+
+    Mac の全画面表示と、最小化した Windows のように、覚えるべき大きさがないときは None。
+    """
+    native = window.native
+    if sys.platform == "win32":
+        state = str(native.WindowState)
+        bounds = native.Bounds if state == "Normal" else native.RestoreBounds
+        scale = native._scale
+        return {
+            "width": round(bounds.Width / scale),
+            "height": round(bounds.Height / scale),
+            "maximized": state == "Maximized",
+        }
+    if native.styleMask() & (1 << 14):  # NSWindowStyleMaskFullScreen
+        return None
+    size = native.frame().size
+    return {"width": round(size.width), "height": round(size.height), "maximized": False}
+
+
+def remember_size(window) -> None:
+    """閉じるときに大きさを保存する。失敗しても、閉じる操作は妨げない。"""
+
+    def save() -> None:
+        try:
+            size = current_size(window)
+            if size:
+                app.state.store.save_window(size)
+        except Exception:
+            pass
+
+    window.events.closing += save
+
+
+def main_screen():
+    try:
+        return webview.screens[0]
+    except Exception:
+        return None
+
+
 SMOKE_JS = """(() => ({
   editor: !!document.querySelector('#editor .cm-editor'),
   heading: document.querySelector('#preview h1')?.textContent ?? '',
@@ -132,7 +189,15 @@ for (const id of ['x"];document.body.dataset.pwned=1;//', 'x"]||(document.body.d
     try { chrome.webview.postMessage([funcName, '[]', id]); } catch {}
   }
 document.title = getComputedStyle(document.body).color + (isolated ? ' isolated' : ' EXPOSED');
+// エディタで選択した箇所が光ったら知らせる
+const timer = setInterval(() => {
+  if (!CSS.highlights?.size && !document.querySelector('[data-md-editor-mark]')) return;
+  clearInterval(timer);
+  parent.postMessage({ source: 'md-editor-preview', type: 'load', text: 'marked' }, '*');
+}, 100);
 """
+MARKED_JS = "!!(CSS.highlights?.size || document.querySelector('#preview .selection-mark'))"
+HTML_MARKED_JS = "document.getElementById('html-preview').dataset.title === 'marked'"
 
 
 def type_js(editor: str) -> str:
@@ -140,6 +205,10 @@ def type_js(editor: str) -> str:
   document.querySelector('{editor} .cm-content').focus();
   document.execCommand('insertText', false, 'smoke');
 }})()"""
+
+
+def select_all_js(editor: str) -> str:
+    return f"document.querySelector('{editor} .cm-content').focus(); document.execCommand('selectAll')"
 
 
 def click_js(*ids: str) -> str:
@@ -178,8 +247,15 @@ def smoke_test(window, bridge: Bridge, report_path: str) -> None:
         return p.get("title") == "rgb(1, 2, 3) isolated" and len(p.get("files", [])) == 3
 
     try:
+        window.events.shown.wait(15)
+        size_at_start = current_size(window)
         report["markdown_ready"] = wait_until(markdown_ready, 40)
         edit_and_save("markdown", "#editor", "save-btn")
+        window.evaluate_js(select_all_js("#editor"))
+        report["markdown_marked"] = wait_until(lambda: window.evaluate_js(MARKED_JS), 5)
+        report["clipboard_ready"] = bool(
+            window.evaluate_js("!!navigator.clipboard?.writeText || document.queryCommandSupported('copy')")
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             # Shift_JIS・CRLF の Python ファイルの色分けと、形式を保った保存
@@ -201,14 +277,24 @@ def smoke_test(window, bridge: Bridge, report_path: str) -> None:
             page = site / "index.html"
             page.write_text(
                 '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head>'
-                '<body>x<script src="app.js"></script></body></html>',
+                '<body><p>x</p><script src="app.js"></script></body></html>',
                 encoding="utf-8",
             )
             bridge.ask = lambda *args: str(page)
             window.evaluate_js(click_js("tab-html", "html-open-btn"))
             report["html_ready"] = wait_until(html_ready)
             edit_and_save("html", "#html-editor", "html-save-btn")
+            window.evaluate_js(select_all_js("#html-editor"))
+            report["html_marked"] = wait_until(lambda: window.evaluate_js(HTML_MARKED_JS), 5)
             report["attack_blocked"] = not window.evaluate_js("document.body.dataset.pwned ?? ''")
+
+        # 閉じるときに大きさが保存されるか
+        report["size_at_start"] = size_at_start
+        window.resize(1000, 700)
+        wait_until(lambda: (current_size(window) or {}).get("width") == 1000, 5)
+        window.events.closing.set()
+        saved_size = app.state.store.load_window()
+        report["size_saved"] = (saved_size.get("width"), saved_size.get("height")) == (1000, 700)
         report["ok"] = all(v for k, v in report.items() if k != "ok" and isinstance(v, bool))
     except Exception as e:  # 診断なので、何が起きても結果を残す
         report["error"] = repr(e)
@@ -221,8 +307,13 @@ def smoke_test(window, bridge: Bridge, report_path: str) -> None:
 def main() -> None:
     guard_bridge()
     window = webview.create_window(
-        TITLE, start_server(), width=1280, height=820, min_size=(640, 420), text_select=True
+        TITLE,
+        start_server(),
+        min_size=MIN_SIZE,
+        text_select=True,
+        **initial_size(app.state.store.load_window(), main_screen()),
     )
+    remember_size(window)
     bridge = Bridge(window)
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
         webview.start(smoke_test, (window, bridge, sys.argv[2]), localization=LOCALIZATION)

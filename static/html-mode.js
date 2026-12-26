@@ -3,6 +3,7 @@ import { post } from "./api.js";
 import { createCodeEditor, detectIndent, detectLanguage } from "./code-editor.js";
 import { confirmDiscard, createExclusive, createStatus } from "./common.js";
 import { baseName, extension, newDocument, pickPath, readDocument, resolvePath, saveDocument } from "./documents.js";
+import { annotate, locate, scan } from "./html-map.js";
 import { activeMode, registerMode, showMode } from "./modes.js";
 
 const $ = (id) => document.getElementById(`html-${id}`);
@@ -41,7 +42,7 @@ let buffers = [createBuffer(newDocument(), TEMPLATE)];
 let current = buffers[0];
 let generation = 0; // 別の HTML を開くたびに増やし、遅れて届いた結果を捨てる
 
-const editor = createCodeEditor($("editor"), { onChange: onEdit, onCursor() {} });
+const editor = createCodeEditor($("editor"), { onChange: onEdit, onCursor() {}, onSelect });
 const textOf = (b) => (b === current ? editor.getText() : b.text);
 const isBufferDirty = (b) => textOf(b) !== b.saved;
 const isDirty = () => buffers.some(isBufferDirty);
@@ -78,6 +79,7 @@ function show(buffer, { store = true } = {}) {
   editor.setLanguage(language, detectIndent(buffer.text, language)).catch((e) => setStatus(e.message, "error"));
   drawFiles();
   showSaved();
+  highlight();
   editor.focus();
 }
 
@@ -158,25 +160,26 @@ async function refreshPreview({ run = false } = {}) {
   if (waiting) return;
   appliedScripts = scripts;
   const mine = ++revision;
+  const map = scan(textOf(buffers[0]));
   try {
     const { id, origin, url } = await post("/api/preview", {
       id: session?.id,
       path: buffers[0].doc.path,
-      html: textOf(buffers[0]),
+      html: annotate(map),
       files: Object.fromEntries(
         buffers.slice(1).filter((b) => b.doc.mtime || isBufferDirty(b)).map((b) => [b.doc.path, textOf(b)]),
       ),
     });
     if (mine !== revision) return;
     session = { id, origin };
-    showFrame(`${url}?v=${mine}`, mine);
+    showFrame(`${url}?v=${mine}`, mine, map);
   } catch (e) {
     setStatus(`プレビュー失敗: ${e.message}`, "error");
   }
 }
 
 // 新しい枠を裏で読み込み、終わってから入れ替える（更新のたびに白く光るのを防ぐ）
-function showFrame(url, mine) {
+function showFrame(url, mine, map) {
   for (const stale of host.querySelectorAll("iframe.loading")) stale.remove();
   const next = document.createElement("iframe");
   next.className = "loading";
@@ -184,6 +187,7 @@ function showFrame(url, mine) {
   // 別オリジンなのでアプリ本体には触れない。画面全体の移動も許可しない
   next.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups");
   next.src = url;
+  next.map = map;
   errors = [];
   drawErrors();
   const swap = () => {
@@ -191,6 +195,7 @@ function showFrame(url, mine) {
     next.classList.remove("loading");
     frame?.remove();
     frame = next;
+    highlight();
   };
   next.addEventListener("load", swap);
   setTimeout(swap, 1500); // 大きな画像などを待ち続けない
@@ -205,9 +210,24 @@ function drawErrors() {
 window.addEventListener("message", (e) => {
   if (e.origin !== session?.origin || e.data?.source !== "md-editor-preview") return;
   if (e.source !== [...host.querySelectorAll("iframe")].at(-1)?.contentWindow) return;
-  if (e.data.type === "load") host.dataset.title = e.data.text;
+  if (e.data.type === "load") { host.dataset.title = e.data.text; highlight(); }
   if (e.data.type === "error") { errors.push(String(e.data.text).slice(0, 300)); drawErrors(); }
 });
+
+// ---------- 選択箇所のハイライト ----------
+/** HTML で選択している箇所を、表示側で光らせる。表示が古い間は位置が合わないので消す */
+function highlight({ scroll = false } = {}) {
+  const target = [...host.querySelectorAll("iframe")].at(-1);
+  if (!target || !session) return;
+  const fresh = current === buffers[0] && target.map.html === textOf(current);
+  const found = fresh ? locate(target.map, editor.selections()) : { texts: [], elements: [] };
+  target.contentWindow?.postMessage({ source: "md-editor", ...found, scroll }, session.origin);
+}
+let selectTimer;
+function onSelect() {
+  clearTimeout(selectTimer);
+  selectTimer = setTimeout(() => highlight({ scroll: true }), 60);
+}
 
 // ---------- 編集・保存 ----------
 let timer;

@@ -22,7 +22,7 @@ if sys.platform == "darwin":
         name=f"{NAME}.app",
         icon=ICON,
         bundle_identifier="io.github.someones-dad.markdown-editor",
-        version="1.2.0",
+        version="1.3.0",
         info_plist={
             "CFBundleDevelopmentRegion": "ja",
             # HTML プレビューを http://localhost から読み込むため

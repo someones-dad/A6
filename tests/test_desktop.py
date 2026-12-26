@@ -42,3 +42,35 @@ def test_guard_rejects_crafted_calls(monkeypatch):
     call(window, "pywebviewStateUpdate", [], "1")
     call(window, "__class__.mro", [], "1")
     assert passed == [("set_dirty", "12345")]
+
+
+# ---------- ウィンドウの大きさ ----------
+class Screen:
+    width, height = 1440, 900
+
+
+@pytest.mark.parametrize(
+    "saved,expected",
+    [
+        ({}, (1280, 820, False)),
+        ({"width": 1000, "height": 700}, (1000, 700, False)),
+        ({"width": 1000, "height": 700, "maximized": True}, (1000, 700, True)),
+        ({"width": 3000, "height": 2000}, (1440, 900, False)),  # 小さい画面につなぎ替えた
+        ({"width": 10, "height": "x"}, (1280, 820, False)),  # 壊れた記録
+    ],
+)
+def test_initial_size(saved, expected):
+    size = desktop.initial_size(saved, Screen())
+    assert (size["width"], size["height"], size["maximized"]) == expected
+    assert desktop.initial_size({"width": 3000, "height": 2000})["width"] == 3000  # 画面が分からないとき
+
+
+def test_window_and_settings_are_stored_separately(tmp_path):
+    from app.storage import Storage
+
+    store = Storage(tmp_path)
+    assert store.load_window() == {}
+    store.save_window({"width": 1000})
+    store.save_settings({"theme": "dark"})
+    assert store.load_window() == {"width": 1000}
+    assert store.list() == []
