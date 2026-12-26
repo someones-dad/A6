@@ -1,6 +1,8 @@
 import { createEditor } from "./editor.js";
 import { enhancePreview } from "./rich.js";
 import { createScrollSync } from "./scroll-sync.js";
+import { registerMode } from "./modes.js";
+import "./text-mode.js";
 
 const $ = (id) => document.getElementById(id);
 const preview = $("preview");
@@ -72,18 +74,9 @@ function setStatus(text, kind = "") {
 const isDirty = () => editor.getText() !== state.savedText;
 function updateDirtyStatus() {
   setStatus(isDirty() ? "未保存の変更あり" : "保存済み", isDirty() ? "dirty" : "");
-  document.title = `${isDirty() ? "● " : ""}${state.name ?? ""} - Markdown Editor`;
-  notifyDesktop();
+  shell.refresh();
 }
-// デスクトップ版だけ: 未保存かどうかを伝え、ウィンドウを閉じるときに確認を出してもらう
-let notifiedDirty = false;
-function notifyDesktop() {
-  const setDirty = window.pywebview?.api?.set_dirty;
-  if (!setDirty || isDirty() === notifiedDirty) return;
-  notifiedDirty = isDirty();
-  setDirty(notifiedDirty);
-}
-window.addEventListener("pywebviewready", notifyDesktop);
+const shell = registerMode("markdown", { title: () => state.name, isDirty });
 
 // ---------- プレビュー ----------
 let renderTimer;
@@ -137,8 +130,7 @@ async function saveFile() {
     });
     state.savedText = text;
     setStatus("保存しました", "ok");
-    document.title = `${state.name} - Markdown Editor`;
-    notifyDesktop();
+    shell.refresh();
   } catch (e) {
     setStatus(`保存失敗: ${e.message}`, "error");
   }
@@ -287,9 +279,6 @@ preview.addEventListener("click", (e) => {
   if (!href || href.startsWith("#")) return;
   e.preventDefault();
   if (/^(https?:|mailto:)/i.test(href)) window.open(href, "_blank", "noopener");
-});
-window.addEventListener("beforeunload", (e) => {
-  if (isDirty()) { e.preventDefault(); e.returnValue = ""; }
 });
 
 bootstrap().catch((e) => setStatus(`起動失敗: ${e.message}`, "error"));

@@ -6,6 +6,22 @@ import {
   languages, HighlightStyle, syntaxHighlighting, tags as t,
 } from "./vendor/codemirror.js";
 
+// プログラミング言語の色分け（テキストエディタと、Markdown のコードブロックで共用）
+export const codeTags = [
+  { tag: [t.keyword, t.operatorKeyword, t.modifier, t.self], color: "var(--cm-keyword)" },
+  { tag: [t.string, t.special(t.string), t.regexp, t.escape], color: "var(--cm-string)" },
+  { tag: t.comment, color: "var(--cm-comment)", fontStyle: "italic" },
+  { tag: [t.number, t.bool, t.null, t.atom, t.constant(t.variableName)], color: "var(--cm-number)" },
+  {
+    tag: [t.function(t.variableName), t.function(t.propertyName), t.function(t.definition(t.variableName)), t.macroName],
+    color: "var(--cm-func)",
+  },
+  { tag: [t.typeName, t.className, t.definition(t.className), t.namespace, t.standard(t.name)], color: "var(--cm-type)" },
+  { tag: [t.propertyName, t.attributeName, t.labelName], color: "var(--cm-prop)" },
+  { tag: t.tagName, color: "var(--cm-tag)" },
+  { tag: t.invalid, color: "var(--danger)" },
+];
+
 // 色は CSS 変数で指定し、ライト/ダークは style.css 側で切り替える
 const mdHighlight = HighlightStyle.define([
   { tag: t.heading, color: "var(--cm-heading)", fontWeight: "600" },
@@ -19,15 +35,11 @@ const mdHighlight = HighlightStyle.define([
   // #, **, - などの記号（リストの「-」もここ）
   { tag: [t.processingInstruction, t.contentSeparator, t.meta], color: "var(--cm-mark)" },
   { tag: t.quote, color: "var(--cm-quote)", fontStyle: "italic" },
-  // コードブロック内（```python など）の言語ハイライト
-  { tag: t.keyword, color: "var(--cm-keyword)" },
-  { tag: [t.string, t.special(t.string)], color: "var(--cm-string)" },
-  { tag: [t.comment], color: "var(--cm-comment)", fontStyle: "italic" },
-  { tag: [t.number, t.bool, t.null], color: "var(--cm-number)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--cm-func)" },
+  // コードブロック内（```python など）は codeTags で色分けする
+  ...codeTags,
 ]);
 
-const theme = EditorView.theme({
+export const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "14px", backgroundColor: "var(--bg)", color: "var(--fg)" },
   ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.7" },
   ".cm-content": { caretColor: "var(--fg)", padding: "12px 0" },

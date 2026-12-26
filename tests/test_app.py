@@ -188,7 +188,7 @@ def test_frontend_is_self_contained(client):
 
     from app.main import STATIC_DIR
 
-    for name in ["index.html", "editor.js", "rich.js", "app.js", "scroll-sync.js"]:
+    for name in ["index.html", "editor.js", "rich.js", "app.js", "scroll-sync.js", "modes.js", "code-editor.js", "text-files.js", "text-mode.js"]:
         text = (STATIC_DIR / name).read_text(encoding="utf-8")
         assert not re.search(r"(esm\.sh|jsdelivr|unpkg)", text), name
     res = client.get("/static/vendor/codemirror.js")

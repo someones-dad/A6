@@ -24,6 +24,9 @@
   --cm-comment: #6e7781;
   --cm-number: #0550ae;
   --cm-func: #8250df;
+  --cm-type: #953800;
+  --cm-prop: #0550ae;
+  --cm-tag: #116329;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,6 +54,9 @@
     --cm-comment: #8b949e;
     --cm-number: #79c0ff;
     --cm-func: #d2a8ff;
+    --cm-type: #ffa657;
+    --cm-prop: #79c0ff;
+    --cm-tag: #7ee787;
   }
 }
 
@@ -74,7 +80,15 @@ body {
   background: var(--bg-sub);
   flex-wrap: wrap;
 }
-.brand { font-weight: 600; margin-right: 8px; }
+.tabs { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--border); }
+.toolbar .tabs button { height: 26px; border: none; background: none; color: var(--fg); }
+.toolbar .tabs button[aria-selected="true"] { background: var(--bg); font-weight: 600; }
+.tools { display: flex; flex: 1; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.tools[hidden] { display: none; }
+.file-name {
+  font-size: 13px; min-width: 0; max-width: 40ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .toolbar select, .toolbar button {
   font: inherit;
   font-size: 13px;
@@ -95,8 +109,19 @@ body {
 .status[data-kind="error"] { color: var(--danger); }
 
 /* ---------- 2 ペイン ---------- */
+.workspace { flex: 1; position: relative; min-height: 0; }
+/* display: none にするとスクロール位置が失われるので、重ねて隠す */
+.mode { position: absolute; inset: 0; }
+.mode.inactive { visibility: hidden; }
+.text-mode { display: flex; flex-direction: column; }
+.text-editor { flex: 1; min-height: 0; overflow: hidden; }
+.text-editor .cm-editor.cm-focused { outline: none; }
+.infobar {
+  display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px 18px; padding: 4px 16px;
+  font-size: 12px; color: var(--fg-muted);
+  border-top: 1px solid var(--border); background: var(--bg-sub);
+}
 .panes {
-  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   min-height: 0;

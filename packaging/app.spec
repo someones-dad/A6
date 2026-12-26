@@ -22,7 +22,7 @@ if sys.platform == "darwin":
         name=f"{NAME}.app",
         icon=ICON,
         bundle_identifier="io.github.someones-dad.markdown-editor",
-        version="1.0.0",
+        version="1.1.0",
         info_plist={
             "CFBundleDevelopmentRegion": "ja",
             "NSDocumentsFolderUsageDescription": "書いた文書を「書類」フォルダに保存します。",

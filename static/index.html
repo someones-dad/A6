@@ -10,18 +10,44 @@
 </head>
 <body>
   <header class="toolbar">
-    <span class="brand">Markdown Editor</span>
-    <select id="file-select" aria-label="ファイルを開く"></select>
-    <button id="new-btn" type="button">新規</button>
-    <button id="save-btn" type="button" title="Ctrl+S / Cmd+S">保存</button>
-    <button id="delete-btn" type="button">削除</button>
-    <button id="image-btn" type="button" title="画像は貼り付け（Cmd+V）やドラッグ＆ドロップでも追加できます">画像</button>
-    <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
-    <span id="status" class="status" role="status"></span>
+    <div class="tabs" role="tablist" aria-label="機能の切り替え">
+      <button id="tab-markdown" role="tab" type="button" data-mode="markdown" aria-controls="mode-markdown" aria-selected="true">Markdown</button>
+      <button id="tab-text" role="tab" type="button" data-mode="text" aria-controls="mode-text" aria-selected="false" tabindex="-1">テキスト</button>
+    </div>
+    <div class="tools" data-for="markdown">
+      <select id="file-select" aria-label="ファイルを開く"></select>
+      <button id="new-btn" type="button">新規</button>
+      <button id="save-btn" type="button" title="Ctrl+S / Cmd+S">保存</button>
+      <button id="delete-btn" type="button">削除</button>
+      <button id="image-btn" type="button" title="画像は貼り付け（Cmd+V）やドラッグ＆ドロップでも追加できます">画像</button>
+      <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+      <span id="status" class="status" role="status"></span>
+    </div>
+    <div class="tools" data-for="text" hidden>
+      <button id="text-new-btn" type="button">新規</button>
+      <button id="text-open-btn" type="button" title="Ctrl+O / Cmd+O">開く</button>
+      <button id="text-save-btn" type="button" title="Ctrl+S / Cmd+S">保存</button>
+      <button id="text-save-as-btn" type="button" title="Ctrl+Shift+S / Cmd+Shift+S">別名で保存</button>
+      <select id="text-language" aria-label="言語"></select>
+      <span id="text-name" class="file-name"></span>
+      <span id="text-status" class="status" role="status"></span>
+    </div>
   </header>
-  <main class="panes">
-    <section id="editor" class="pane editor-pane" aria-label="エディタ"></section>
-    <article id="preview" class="pane preview-pane markdown-body" aria-label="プレビュー"></article>
+  <main class="workspace">
+    <div id="mode-markdown" class="mode panes" role="tabpanel" aria-labelledby="tab-markdown">
+      <section id="editor" class="pane editor-pane" aria-label="エディタ"></section>
+      <article id="preview" class="pane preview-pane markdown-body" aria-label="プレビュー"></article>
+    </div>
+    <div id="mode-text" class="mode text-mode inactive" role="tabpanel" aria-labelledby="tab-text">
+      <section id="text-editor" class="text-editor" aria-label="テキストエディタ"></section>
+      <footer class="infobar">
+        <span id="text-position">1 行 1 列</span>
+        <span id="text-language-name"></span>
+        <span id="text-indent"></span>
+        <span id="text-encoding"></span>
+        <span id="text-eol"></span>
+      </footer>
+    </div>
   </main>
   <script type="module" src="/static/app.js"></script>
 </body>

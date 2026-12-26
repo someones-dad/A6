@@ -1,14 +1,17 @@
 # Markdown Editor
 
 左で書いて右で確認する、Mac / Windows 用の Markdown エディタ。
-数式（KaTeX）、Mermaid 図、画像の貼り付け、双方向の同期スクロールに対応。ネット接続は不要。
+上部のタブで 2 つの機能を切り替える。ネット接続は不要。
+
+- **Markdown**: 数式（KaTeX）、Mermaid 図、画像の貼り付け、双方向の同期スクロール
+- **テキスト**: 任意のテキストファイルの編集。拡張子から言語を判定して色分けする（Python、JavaScript、HTML、SQL など 140 以上）。文字コード（UTF-8 / Shift_JIS / UTF-16）と改行は元のまま保存する
 
 ## 使う
 
 配布用の zip を展開し、Mac は `Markdown Editor.app`、Windows は `Markdown Editor.exe` を開く。
 Windows ではフォルダごと置いておくこと（exe だけを移動すると動かない）。
 
-- **文書の保存先**: 「書類（ドキュメント）」フォルダの中の `Markdown Editor`
+- **Markdown の文書の保存先**: 「書類（ドキュメント）」フォルダの中の `Markdown Editor`
 - **Mac**: Apple シリコン用。Intel Mac には未対応
 - **Windows**: Edge WebView2 ランタイムが必要（Windows 11 には標準で入っている）
 - **初回の警告**: 開発元の署名がないため、OS の警告が出る
