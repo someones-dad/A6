@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 import uvicorn
 import webview
@@ -49,6 +49,57 @@ def guard_bridge() -> None:
     webview.util.js_bridge_call = checked
 
 
+class OpenedFiles:
+    """ファイルのダブルクリックなどで OS から渡されたファイル。画面が取りに来るまで預かる。"""
+
+    def __init__(self) -> None:
+        self.window = None
+        self._paths: List[str] = []
+        self._lock = threading.Lock()
+
+    def add(self, paths: Iterable[str]) -> None:
+        # 画面から見た作業フォルダは決まっていないので、絶対パスにして渡す
+        found = [str(Path(p).absolute()) for p in paths if Path(p).is_file()]
+        if not found:
+            return
+        with self._lock:
+            self._paths = list(dict.fromkeys(self._paths + found))  # 重複を除く
+        if self.window:
+            # Mac では画面を動かすスレッドから呼ばれる。そこで画面の応答を待つと固まる
+            threading.Thread(target=self._notify, daemon=True).start()
+
+    def _notify(self) -> None:
+        # 起動の途中なら届かなくてよい。画面は準備ができたときに自分で取りに来る
+        try:
+            if sys.platform == "darwin" and self.window.native.isMiniaturized():
+                self.window.restore()
+            self.window.evaluate_js("window.dispatchEvent(new Event('files-opened')); 0")
+        except Exception:
+            pass
+
+    def take(self) -> List[str]:
+        with self._lock:
+            paths, self._paths = self._paths, []
+        return paths
+
+
+def accept_mac_files(opened: OpenedFiles) -> None:
+    """Finder からの「開く」を受け取る。ウィンドウを作る前に呼ぶこと。
+
+    Mac では、起動中でも起動の途中でも、引数ではなくアプリへの通知で渡される。
+    """
+    import AppKit
+    from webview.platforms.cocoa import BrowserView
+
+    def application_openFiles_(self, application, names):
+        opened.add([str(name) for name in names])
+        application.replyToOpenOrPrint_(AppKit.NSApplicationDelegateReplySuccess)
+
+    BrowserView.AppDelegate.application_openFiles_ = application_openFiles_
+    # 引数は main() で読むので、AppKit にもファイルとして解釈させない
+    AppKit.NSUserDefaults.standardUserDefaults().registerDefaults_({"NSTreatUnknownArgumentsAsOpen": "NO"})
+
+
 class Bridge:
     """画面の JavaScript から呼べる関数。
 
@@ -57,7 +108,7 @@ class Bridge:
     ファイルの読み書きはここに置かずサーバ側で行う。
     """
 
-    def __init__(self, window) -> None:
+    def __init__(self, window, opened: OpenedFiles) -> None:
         self.window = window
         self.ask = self._ask  # 自己診断で差し替える
 
@@ -79,7 +130,10 @@ class Bridge:
         def pick_save(token=None, folder="", name=""):
             return self.ask(webview.FileDialog.SAVE, folder, name) if allowed(token) else None
 
-        window.expose(set_dirty, set_title, pick_open, pick_save)
+        def take_opened(token=None):
+            return opened.take() if allowed(token) else []
+
+        window.expose(set_dirty, set_title, pick_open, pick_save, take_opened)
 
     def _ask(self, kind, folder: str, name: str) -> Optional[str]:
         result = self.window.create_file_dialog(kind, directory=folder or "", save_filename=name or "")
@@ -196,6 +250,11 @@ const timer = setInterval(() => {
   parent.postMessage({ source: 'md-editor-preview', type: 'load', text: 'marked' }, '*');
 }, 100);
 """
+OPENED_JS = """(() => ({
+  name: document.getElementById('text-name').textContent,
+  active: document.getElementById('tab-text').getAttribute('aria-selected'),
+  text: document.querySelector('#text-editor .cm-content').textContent,
+}))()"""
 MARKED_JS = "!!(CSS.highlights?.size || document.querySelector('#preview .selection-mark'))"
 HTML_MARKED_JS = "document.getElementById('html-preview').dataset.title === 'marked'"
 
@@ -219,7 +278,19 @@ def click_js(*ids: str) -> str:
     return ";".join(f"document.getElementById('{i}').click()" for i in ids)
 
 
-def smoke_test(window, bridge: Bridge, report_path: str) -> None:
+def send_open_request(opened: OpenedFiles, path: str) -> None:
+    """ファイルがダブルクリックされたときに OS が行うことをまねる。"""
+    if sys.platform != "darwin":
+        opened.add([path])
+        return
+    import AppKit
+    from PyObjCTools import AppHelper
+
+    application = AppKit.NSApplication.sharedApplication()
+    AppHelper.callAfter(lambda: application.delegate().application_openFiles_(application, [path]))
+
+
+def smoke_test(window, bridge: Bridge, opened: OpenedFiles, report_path: str) -> None:
     """ビルドしたアプリの自己診断。結果を JSON で書き出して終了する。"""
 
     def wait_until(check, seconds=15) -> bool:
@@ -292,6 +363,13 @@ def smoke_test(window, bridge: Bridge, report_path: str) -> None:
             report["html_marked"] = wait_until(lambda: window.evaluate_js(HTML_MARKED_JS), 5)
             report["attack_blocked"] = not window.evaluate_js("document.body.dataset.pwned ?? ''")
 
+            # HTML タブを表示中に txt をダブルクリックしたら、テキストタブで開くか
+            note = Path(tmp) / "メモ 1.txt"
+            note.write_text("ダブルクリック", encoding="utf-8")
+            send_open_request(opened, str(note))
+            expected = {"name": note.name, "active": "true", "text": "ダブルクリック"}
+            report["double_click_opened"] = wait_until(lambda: window.evaluate_js(OPENED_JS) == expected, 5)
+
         # 閉じるときに大きさが保存されるか
         report["size_at_start"] = size_at_start
         window.resize(900, 600)  # GitHub の小さな画面にも収まる大きさ
@@ -310,6 +388,12 @@ def smoke_test(window, bridge: Bridge, report_path: str) -> None:
 
 def main() -> None:
     guard_bridge()
+    opened = OpenedFiles()
+    smoke = len(sys.argv) == 3 and sys.argv[1] == "--smoke-test"
+    if not smoke:
+        opened.add(sys.argv[1:])  # Windows では、ダブルクリックされたファイルが引数で渡される
+    if sys.platform == "darwin":
+        accept_mac_files(opened)
     window = webview.create_window(
         TITLE,
         start_server(),
@@ -318,9 +402,10 @@ def main() -> None:
         **initial_size(app.state.store.load_window(), main_screen()),
     )
     remember_size(window)
-    bridge = Bridge(window)
-    if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
-        webview.start(smoke_test, (window, bridge, sys.argv[2]), localization=LOCALIZATION)
+    opened.window = window
+    bridge = Bridge(window, opened)
+    if smoke:
+        webview.start(smoke_test, (window, bridge, opened, sys.argv[2]), localization=LOCALIZATION)
     else:
         webview.start(localization=LOCALIZATION)
 

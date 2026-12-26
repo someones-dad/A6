@@ -25,5 +25,6 @@ export function desktop() {
   return {
     set_dirty: call("set_dirty"), set_title: call("set_title"),
     pick_open: call("pick_open"), pick_save: call("pick_save"),
+    take_opened: call("take_opened"),
   };
 }

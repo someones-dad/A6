@@ -18,7 +18,7 @@ class Window:
 
 def test_bridge_requires_token():
     window = Window()
-    bridge = desktop.Bridge(window)
+    bridge = desktop.Bridge(window, desktop.OpenedFiles())
     bridge.ask = lambda *args: "/picked"
     call = window._functions
     call["set_dirty"]("wrong", True)
@@ -35,13 +35,28 @@ def test_guard_rejects_crafted_calls(monkeypatch):
     monkeypatch.setattr(webview.util, "js_bridge_call", lambda w, name, param, value_id: passed.append((name, value_id)))
     desktop.guard_bridge()
     window = Window()
-    desktop.Bridge(window)
+    desktop.Bridge(window, desktop.OpenedFiles())
     call = webview.util.js_bridge_call
     call(window, "set_dirty", [], "12345")
     call(window, "set_dirty", [], 'x"];evil();//')
     call(window, "pywebviewStateUpdate", [], "1")
     call(window, "__class__.mro", [], "1")
     assert passed == [("set_dirty", "12345")]
+
+
+# ---------- OS から渡されたファイル ----------
+def test_opened_files_are_handed_over_once(tmp_path, monkeypatch):
+    note = tmp_path / "メモ 1.txt"
+    note.write_text("x", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    opened = desktop.OpenedFiles()
+    opened.add([note.name, str(note), str(tmp_path), "ない.txt", "--option"])
+    window = Window()
+    desktop.Bridge(window, opened)
+    take = window._functions["take_opened"]
+    assert take("wrong") == []
+    assert take(desktop.app.state.token) == [str(note)]
+    assert take(desktop.app.state.token) == []
 
 
 # ---------- ウィンドウの大きさ ----------

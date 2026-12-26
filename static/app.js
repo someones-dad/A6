@@ -8,6 +8,7 @@ import { confirmDiscard, createExclusive, createStatus } from "./common.js";
 import { dirName, readDocument, saveDocument } from "./documents.js";
 import { places } from "./explorer.js";
 import { registerMode, showMode } from "./modes.js";
+import { watchOpenedFiles } from "./opened-files.js";
 import "./html-mode.js";
 import "./text-mode.js";
 
@@ -289,4 +290,4 @@ preview.addEventListener("click", (e) => {
 (async () => {
   state.library = (await places()).library;
   await openFirst();
-})().catch((e) => setStatus(`起動失敗: ${e.message}`, "error"));
+})().catch((e) => setStatus(`起動失敗: ${e.message}`, "error")).finally(watchOpenedFiles);
