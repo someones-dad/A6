@@ -1,13 +1,18 @@
 import { createEditor } from "./editor.js";
 import { enhancePreview } from "./rich.js";
 import { createScrollSync } from "./scroll-sync.js";
-import { registerMode } from "./modes.js";
+import "./settings.js";
+import { api, post } from "./api.js";
+import { confirmDiscard, createExclusive, createStatus } from "./common.js";
+import { dirName, readDocument, saveDocument } from "./documents.js";
+import { places } from "./explorer.js";
+import { registerMode, showMode } from "./modes.js";
+import "./html-mode.js";
 import "./text-mode.js";
 
 const $ = (id) => document.getElementById(id);
 const preview = $("preview");
 const fileSelect = $("file-select");
-const statusEl = $("status");
 
 const WELCOME = `# ようこそ
 
@@ -47,36 +52,24 @@ flowchart LR
 [^1]: これが脚注です。
 `;
 
-const state = { name: null, savedText: "", loading: false };
-
-// ---------- API ----------
-async function api(path, options = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  if (!res.ok) {
-    let detail = res.statusText;
-    try { detail = (await res.json()).detail ?? detail; } catch {}
-    throw new Error(detail);
-  }
-  return res.status === 204 ? null : res.json();
-}
+// doc: 文書フォルダの外にあるファイルを開いているときの情報。フォルダ内の文書なら null
+const state = { name: null, savedText: "", doc: null, library: null };
 
 // ---------- ステータス表示 ----------
-let statusTimer;
-function setStatus(text, kind = "") {
-  statusEl.textContent = text;
-  statusEl.dataset.kind = kind;
-  clearTimeout(statusTimer);
-  if (kind === "ok") statusTimer = setTimeout(updateDirtyStatus, 1500);
-}
+const setStatus = createStatus($("status"), updateDirtyStatus);
+const exclusive = createExclusive((text) => setStatus(text, "error"));
 const isDirty = () => editor.getText() !== state.savedText;
 function updateDirtyStatus() {
   setStatus(isDirty() ? "未保存の変更あり" : "保存済み", isDirty() ? "dirty" : "");
   shell.refresh();
 }
-const shell = registerMode("markdown", { title: () => state.name, isDirty });
+const libraryPath = (name) => state.library + (state.library.includes("\\") ? "\\" : "/") + name;
+const shell = registerMode("markdown", {
+  title: () => state.name,
+  path: () => state.doc?.path ?? (state.library && state.name ? libraryPath(state.name) : null),
+  isDirty,
+  open,
+});
 
 // ---------- プレビュー ----------
 let renderTimer;
@@ -90,10 +83,13 @@ async function renderPreview(text) {
   try {
     const { html } = await api("/api/render", {
       method: "POST",
-      body: JSON.stringify({ markdown: text }),
+      body: { markdown: text },
     });
+    const content = document.createElement("template");
+    content.innerHTML = html; // サーバ側で nh3 によりサニタイズ済み
+    await locateImages(content.content, html);
     if (seq !== renderSeq) return; // 古いレスポンスは捨てる
-    preview.innerHTML = html; // サーバ側で nh3 によりサニタイズ済み
+    preview.replaceChildren(content.content);
     scrollSync.refresh();
     await enhancePreview(preview); // 数式・Mermaid 図を描画
     if (seq === renderSeq) scrollSync.refresh(); // 図の高さが変わるので合わせ直す
@@ -102,72 +98,82 @@ async function renderPreview(text) {
   }
 }
 
+// 文書フォルダの外のファイルでは、相対パスの画像をそのファイルの場所から読み込む
+let imageSession;
+async function locateImages(content, html) {
+  if (!state.doc) return;
+  const images = [...content.querySelectorAll("img[src]")]
+    .filter((img) => !/^([a-z][a-z0-9+.-]*:|\/)/i.test(img.getAttribute("src")));
+  if (!images.length) return;
+  const { id, url } = await post("/api/preview", { id: imageSession, path: state.doc.path, html, page: false });
+  imageSession = id;
+  for (const img of images) img.src = new URL(img.getAttribute("src"), url).href;
+}
+// 図は配色ごとに描き直す
+window.addEventListener("theme-changed", () => { if (state.name) renderPreview(editor.getText()); });
+
 // ---------- ファイル操作 ----------
 async function refreshFileList() {
   const names = await api("/api/files");
-  fileSelect.replaceChildren(...names.map((n) => new Option(n, n, false, n === state.name)));
+  const options = names.map((n) => new Option(n, n));
+  if (state.doc) options.unshift(new Option(`${state.doc.name}（${dirName(state.doc.path)}）`, ""));
+  fileSelect.replaceChildren(...options);
+  fileSelect.value = state.doc ? "" : state.name;
+  $("delete-btn").hidden = Boolean(state.doc); // 文書フォルダの外のファイルは消させない
   return names;
 }
-function confirmDiscard() {
-  return !isDirty() || confirm("保存していない変更があります。破棄しますか？");
+async function load(name, doc, text) {
+  Object.assign(state, { name, doc, savedText: text });
+  editor.setText(text);
+  await refreshFileList();
+  updateDirtyStatus();
+  renderPreview(text);
 }
+/** 文書フォルダ内の文書を開く */
 async function openFile(name) {
   const { content } = await api(`/api/files/${encodeURIComponent(name)}`);
-  state.name = name;
-  state.savedText = content;
-  editor.setText(content);
-  fileSelect.value = name;
-  updateDirtyStatus();
-  renderPreview(content);
+  await load(name, null, content.replace(/\r\n?/g, "\n"));
 }
-async function saveFile() {
+/** ツリーで選ばれたファイルを開く */
+async function open(path) {
+  const { doc, text } = await readDocument(path);
+  if (!confirmDiscard(isDirty)) return;
+  showMode("markdown");
+  if (path === libraryPath(doc.name) && doc.name.endsWith(".md")) await openFile(doc.name);
+  else await load(doc.name, doc, text);
+}
+const saveFile = () => exclusive(async () => {
   if (!state.name) return;
   const text = editor.getText();
-  try {
-    await api(`/api/files/${encodeURIComponent(state.name)}`, {
-      method: "PUT",
-      body: JSON.stringify({ content: text }),
-    });
-    state.savedText = text;
-    setStatus("保存しました", "ok");
-    shell.refresh();
-  } catch (e) {
-    setStatus(`保存失敗: ${e.message}`, "error");
+  if (state.doc) {
+    if (!(await saveDocument(state.doc, text))) return;
+  } else {
+    await api(`/api/files/${encodeURIComponent(state.name)}`, { method: "PUT", body: { content: text } });
   }
-}
-async function newFile() {
-  if (!confirmDiscard()) return;
+  state.savedText = text;
+  updateDirtyStatus();
+  if (!isDirty()) setStatus("保存しました", "ok");
+});
+const newFile = () => exclusive(async () => {
+  if (!confirmDiscard(isDirty)) return;
   let name = prompt("ファイル名を入力してください", "untitled.md");
   if (!name) return;
   name = name.trim();
   if (!name.endsWith(".md")) name += ".md";
-  const existing = await api("/api/files");
-  if (existing.includes(name)) {
-    setStatus(`${name} は既にあります`, "error");
-    return;
-  }
-  try {
-    await api(`/api/files/${encodeURIComponent(name)}`, {
-      method: "PUT",
-      body: JSON.stringify({ content: `# ${name.replace(/\.md$/, "")}\n\n` }),
-    });
-  } catch (e) {
-    setStatus(e.message, "error");
-    return;
-  }
-  state.name = name;
-  await refreshFileList();
+  if ((await api("/api/files")).includes(name)) throw new Error(`${name} は既にあります`);
+  await api(`/api/files/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    body: { content: `# ${name.replace(/\.md$/, "")}\n\n` },
+  });
+  window.dispatchEvent(new CustomEvent("file-saved", { detail: libraryPath(name) }));
   await openFile(name);
   editor.focus();
-}
-async function deleteFile() {
-  if (!state.name || !confirm(`${state.name} を削除します。元に戻せません。よろしいですか？`)) return;
+});
+const deleteFile = () => exclusive(async () => {
+  if (state.doc || !state.name || !confirm(`${state.name} を削除します。元に戻せません。よろしいですか？`)) return;
   await api(`/api/files/${encodeURIComponent(state.name)}`, { method: "DELETE" });
-  state.savedText = editor.getText(); // 削除後の確認ダイアログを出さない
-  const names = await refreshFileList();
-  if (names.length) await openFile(names[0]);
-  else await bootstrap();
-}
+  await openFirst();
+});
 
 // ---------- 画像 ----------
 const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -178,17 +184,11 @@ const altFromName = (name) =>
   (name || "image").replace(/\.[^.]+$/, "").replace(/[\[\]\\\n]/g, "").trim() || "image";
 
 async function uploadImage(file) {
-  const res = await fetch("/api/images", {
-    method: "POST",
-    headers: { "Content-Type": file.type || "application/octet-stream" },
-    body: file,
+  const beside = state.doc ? `?beside=${encodeURIComponent(state.doc.path)}` : "";
+  const { path } = await api(`/api/images${beside}`, {
+    method: "POST", headers: { "Content-Type": file.type }, body: file,
   });
-  if (!res.ok) {
-    let detail = res.statusText;
-    try { detail = (await res.json()).detail ?? detail; } catch {}
-    throw new Error(detail);
-  }
-  return (await res.json()).path;
+  return path;
 }
 
 /**
@@ -256,20 +256,20 @@ imageInput.addEventListener("change", () => {
   editor.focus();
 });
 
-async function bootstrap() {
-  let names = await refreshFileList();
+async function openFirst() {
+  let names = await api("/api/files");
   if (!names.length) {
-    await api("/api/files/welcome.md", { method: "PUT", body: JSON.stringify({ content: WELCOME }) });
-    names = await refreshFileList();
+    await api("/api/files/welcome.md", { method: "PUT", body: { content: WELCOME } });
+    names = ["welcome.md"];
   }
   await openFile(names[0]);
 }
 
-fileSelect.addEventListener("change", async () => {
+fileSelect.addEventListener("change", () => exclusive(async () => {
   const target = fileSelect.value;
-  if (!confirmDiscard()) { fileSelect.value = state.name; return; }
-  await openFile(target);
-});
+  if (!confirmDiscard(isDirty)) fileSelect.value = state.doc ? "" : state.name;
+  else if (target) await openFile(target);
+}));
 $("save-btn").addEventListener("click", saveFile);
 $("new-btn").addEventListener("click", newFile);
 $("delete-btn").addEventListener("click", deleteFile);
@@ -281,4 +281,7 @@ preview.addEventListener("click", (e) => {
   if (/^(https?:|mailto:)/i.test(href)) window.open(href, "_blank", "noopener");
 });
 
-bootstrap().catch((e) => setStatus(`起動失敗: ${e.message}`, "error"));
+(async () => {
+  state.library = (await places()).library;
+  await openFirst();
+})().catch((e) => setStatus(`起動失敗: ${e.message}`, "error"));

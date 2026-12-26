@@ -5,7 +5,7 @@ const MERMAID_URL = "./vendor/mermaid.js";
 
 let katexPromise;
 let mermaidPromise;
-const isDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+const isDark = () => document.documentElement.dataset.scheme === "dark";
 
 function loadKatex() {
   katexPromise ??= import(KATEX_URL).then((m) => m.default);
@@ -14,15 +14,24 @@ function loadKatex() {
 
 function loadMermaid() {
   mermaidPromise ??= import(MERMAID_URL).then(({ default: mermaid }) => {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict", // 図の中のスクリプトやクリック処理を無効化
-      theme: isDark() ? "dark" : "default",
-    });
+    configureMermaid(mermaid);
     return mermaid;
   });
   return mermaidPromise;
 }
+function configureMermaid(mermaid) {
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict", // 図の中のスクリプトやクリック処理を無効化
+    theme: isDark() ? "dark" : "default",
+  });
+}
+// 配色が変わったら、前の色で描いた図を捨てる
+window.addEventListener("theme-changed", () => {
+  svgCache.clear();
+  lastSvgByIndex = [];
+  mermaidPromise?.then(configureMermaid);
+});
 
 async function renderMath(root) {
   const nodes = root.querySelectorAll(".math");

@@ -119,5 +119,6 @@ def pygments_css() -> str:
     scope = ".markdown-body pre code"
     # 背景色はプレビュー側の CSS に任せ、トークンの色だけを使う
     light = "\n".join(HtmlFormatter(style="default").get_token_style_defs(scope))
-    dark = "\n".join(HtmlFormatter(style="github-dark").get_token_style_defs(scope))
-    return f"{light}\n@media (prefers-color-scheme: dark) {{\n{dark}\n}}\n"
+    dark_scope = f':root[data-scheme="dark"] {scope}'
+    dark = "\n".join(HtmlFormatter(style="github-dark").get_token_style_defs(dark_scope))
+    return f"{light}\n{dark}\n"

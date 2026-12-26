@@ -1,8 +1,6 @@
 import pytest
 
-pytest.importorskip("webview")
-
-from app.desktop import Api
+from app.files import list_dir, read_file, write_file
 from app.textfile import NotText, read_text, write_text
 
 
@@ -28,59 +26,62 @@ def test_rejects_binary(tmp_path, data):
         read_text(path)
 
 
+# ---------- 任意のファイルの読み書き ----------
+def save(doc, text, **options):
+    args = {"encoding": doc["encoding"], "mtime": doc["mtime"], "force": False, **options}
+    return write_file(doc["path"], text, **args)
+
+
 @pytest.fixture
-def api(tmp_path):
-    api = Api()
-    api.picked = tmp_path / "a.txt"
-    api._ask = lambda *args: api.picked
-    return api
+def path(tmp_path):
+    path = tmp_path / "a.txt"
+    path.write_bytes("日本語".encode("cp932"))
+    return path
 
 
-def save(api, text, encoding="utf-8", save_as=False, force=False):
-    return api.save_text(text, encoding, "a.txt", save_as, force)
+def test_open_edit_save(path):
+    doc = read_file(str(path))
+    assert (doc["name"], doc["text"], doc["encoding"]) == ("a.txt", "日本語", "cp932")
+    doc = save(doc, "一")
+    doc = save(doc, "二")  # 保存後の更新時刻で続けて保存できる
+    assert path.read_bytes() == "二".encode("cp932")
 
 
-def test_open_edit_save(api):
-    api.picked.write_bytes(b"one")
-    assert api.open_text()["text"] == "one"
-    assert save(api, "two")["name"] == "a.txt"
-    assert api.picked.read_bytes() == b"two"
-
-
-def test_detects_outside_change(api):
+def test_detects_outside_change(path):
     import os
 
-    api.picked.write_bytes(b"one")
-    api.open_text()
-    api.picked.write_bytes(b"other app")
-    os.utime(api.picked, ns=(1, 1))
-    assert save(api, "mine") == {"conflict": True}
-    assert api.picked.read_bytes() == b"other app"
-    save(api, "mine", force=True)
-    assert api.picked.read_bytes() == b"mine"
+    doc = read_file(str(path))
+    path.write_bytes(b"other app")
+    os.utime(path, ns=(1, 1))
+    assert save(doc, "mine") == {"conflict": True}
+    assert path.read_bytes() == b"other app"
+    save(doc, "mine", force=True)
+    assert path.read_bytes() == b"mine"
 
 
-def test_unencodable_text_leaves_file_untouched(api):
-    original = "日本語".encode("cp932")
-    api.picked.write_bytes(original)
-    api.open_text()
-    assert save(api, "日本語😀", "cp932") == {"unencodable": "😀"}
-    assert api.picked.read_bytes() == original
-    assert save(api, "日本語😀", "utf-8", force=True)["encoding"] == "utf-8"
+def test_new_file_does_not_overwrite_silently(path):
+    assert write_file(str(path), "x", "utf-8", None, False) == {"exists": True}
+    new = path.with_name("b.py")
+    assert write_file(str(new), "x", "utf-8", None, False)["name"] == "b.py"
 
 
-def test_new_document_asks_where_to_save(api):
-    api.picked.write_bytes(b"one")
-    api.open_text()
-    api.new_text()
-    api.picked = api.picked.with_name("b.py")
-    assert save(api, "x")["name"] == "b.py"
-    assert api.picked.with_name("a.txt").read_bytes() == b"one"
+def test_unencodable_text_leaves_file_untouched(path):
+    before = path.read_bytes()
+    assert save(read_file(str(path)), "日本語😀") == {"unencodable": "😀"}
+    assert path.read_bytes() == before
 
 
-def test_cancel_and_error(api, tmp_path):
-    api.picked = None
-    assert api.open_text() == {"cancelled": True}
-    assert save(api, "x") == {"cancelled": True}
-    api.picked = tmp_path / "missing.txt"
-    assert "error" in api.open_text()
+def test_errors(tmp_path):
+    assert read_file(str(tmp_path / "none.txt"))["missing"]
+    assert "error" in read_file("relative.txt")
+    assert "error" in write_file(str(tmp_path / "none" / "a.txt"), "x", "utf-8", None, False)
+    assert "error" in list_dir(str(tmp_path / "none"), False)
+
+
+def test_list_dir_sorts_and_hides(tmp_path):
+    for name in ("b.txt", "A.txt", ".hidden"):
+        (tmp_path / name).write_text("")
+    (tmp_path / "z").mkdir()
+    names = lambda hidden: [e["name"] for e in list_dir(str(tmp_path), hidden)["entries"]]
+    assert names(False) == ["z", "A.txt", "b.txt"]
+    assert ".hidden" in names(True)

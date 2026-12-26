@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 
 def default_docs_dir() -> Path:
@@ -87,6 +88,22 @@ class Storage:
 
     def exists(self, name: str) -> bool:
         return self._path(name).is_file()
+
+    # ---------- 表示設定 ----------
+    # アプリ版は起動ごとに URL が変わり、ブラウザの保存領域を引き継げないのでファイルに置く
+    @property
+    def _settings_path(self) -> Path:
+        return self.root / ".settings.json"
+
+    def load_settings(self) -> Dict[str, Any]:
+        try:
+            settings = json.loads(self._settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return settings if isinstance(settings, dict) else {}
+
+    def save_settings(self, settings: Dict[str, Any]) -> None:
+        self._settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # ---------- 画像 (docs/images/) ----------
     @property

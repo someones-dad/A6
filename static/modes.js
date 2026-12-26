@@ -1,7 +1,10 @@
 // 上部のタブによる機能の切り替え。各モードの未保存状態をまとめて扱う。
-// 切り替えても両方の編集内容はそのまま残る。
+// 切り替えても、それぞれの編集内容はそのまま残る。
+import { desktop } from "./api.js";
+import { extension } from "./documents.js";
 
-const modes = {}; // 名前 → { title(), isDirty(), onShow?() }
+// 名前 → { title(), path(), isDirty(), open(path), onShow?() }
+const modes = {};
 let active = "markdown";
 let sent = {};
 
@@ -16,14 +19,17 @@ function refresh() {
   const mode = modes[active];
   if (!mode) return;
   const title = `${mode.isDirty() ? "● " : ""}${mode.title() ?? ""} - Markdown Editor`;
-  document.title = title;
-  // デスクトップ版だけ: 題名と、閉じるときに確認が要るか（どちらかのモードが未保存か）を伝える
-  const api = window.pywebview?.api;
-  if (!api?.set_dirty) return;
+  const path = mode.path() ?? null;
   const dirty = anyDirty();
-  if (sent.dirty !== dirty) api.set_dirty(dirty);
-  if (sent.title !== title) api.set_title(title);
-  sent = { dirty, title };
+  document.title = title;
+  if (sent.path !== path) window.dispatchEvent(new CustomEvent("document-changed", { detail: path }));
+  sent.path = path;
+  // デスクトップ版だけ: 題名と、閉じるときに確認が要るか（どれかのモードが未保存か）を伝える
+  const app = desktop();
+  if (!app) return;
+  if (sent.dirty !== dirty) app.set_dirty(dirty);
+  if (sent.title !== title) app.set_title(title);
+  Object.assign(sent, { dirty, title });
 }
 const anyDirty = () => Object.values(modes).some((m) => m.isDirty());
 
@@ -40,12 +46,23 @@ export function showMode(name) {
   refresh();
 }
 
-const tabs = [...document.querySelectorAll('[role="tab"]')];
+const MODE_BY_EXTENSION = { md: "markdown", markdown: "markdown", html: "html", htm: "html" };
+
+/** ファイルを、種類に合ったタブで開く */
+export async function openPath(path) {
+  // 編集中の HTML が読み込んでいる CSS / JS なら、HTML タブの中で切り替える
+  if (active === "html" && modes.html.select(path)) return;
+  const name = MODE_BY_EXTENSION[extension(path)] ?? "text";
+  await modes[name].open(path);
+}
+
+const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
 tabs.forEach((tab, i) => {
   tab.addEventListener("click", () => showMode(tab.dataset.mode));
   tab.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const next = tabs[(i + 1) % tabs.length];
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    const next = tabs[(i + step + tabs.length) % tabs.length];
     showMode(next.dataset.mode);
     next.focus();
   });

@@ -1,50 +1,47 @@
 // 「テキスト」タブ: 任意のテキストファイルを開いて編集する。
 import { createCodeEditor, detectIndent, detectLanguage, languageNames } from "./code-editor.js";
-import { activeMode, registerMode } from "./modes.js";
-import { textFiles } from "./text-files.js";
+import { confirmDiscard, createExclusive, createStatus } from "./common.js";
+import { ENCODING_LABELS, newDocument, pickPath, readDocument, saveDocument } from "./documents.js";
+import { activeMode, registerMode, showMode } from "./modes.js";
 
 const $ = (id) => document.getElementById(`text-${id}`);
 const languageSelect = $("language");
-const ENCODING_LABELS = { "utf-8": "UTF-8", "utf-8-sig": "UTF-8（BOM 付き）", cp932: "Shift_JIS", "utf-16": "UTF-16" };
 
-// eol: ファイルの改行。編集中は常に LF で扱い、保存時に戻す
-const state = { name: null, savedText: "", eol: "\n", encoding: "utf-8", language: null };
-const isDirty = () => editor.getText() !== state.savedText;
+let doc = newDocument();
+let savedText = "";
+const isDirty = () => editor.getText() !== savedText;
 
 const editor = createCodeEditor($("editor"), {
   onChange: showSaved,
   onCursor: (line, column) => { $("position").textContent = `${line} 行 ${column} 列`; },
 });
 const shell = registerMode("text", {
-  title: () => state.name ?? "無題",
+  title: () => doc.name ?? "無題",
+  path: () => doc.path,
   isDirty,
+  open,
   onShow: () => editor.focus(),
 });
+const setStatus = createStatus($("status"), showSaved);
+const exclusive = createExclusive((text) => setStatus(text, "error"));
 
-let timer;
-function setStatus(text, kind = "") {
-  clearTimeout(timer);
-  $("status").textContent = text;
-  $("status").dataset.kind = kind;
-}
 function showSaved() {
   const dirty = isDirty();
-  setStatus(dirty ? "未保存の変更あり" : state.name ? "保存済み" : "", dirty ? "dirty" : "");
+  setStatus(dirty ? "未保存の変更あり" : doc.path ? "保存済み" : "", dirty ? "dirty" : "");
   shell.refresh();
 }
 function showInfo() {
-  $("name").textContent = state.name ?? "無題";
-  $("name").title = state.path ?? "";
-  $("encoding").textContent = ENCODING_LABELS[state.encoding];
-  $("eol").textContent = state.eol === "\r\n" ? "CRLF" : "LF";
+  $("name").textContent = doc.name ?? "無題";
+  $("name").title = doc.path ?? "";
+  $("encoding").textContent = ENCODING_LABELS[doc.encoding];
+  $("eol").textContent = doc.eol === "\r\n" ? "CRLF" : "LF";
 }
 
 /** 言語を決めて色分けを切り替える。手動の指定があればそれを優先する */
 async function applyLanguage() {
   const chosen = languageSelect.value;
-  const language = chosen === "auto" ? detectLanguage(state.name ?? "") : chosen || null;
+  const language = chosen === "auto" ? detectLanguage(doc.name ?? "") : chosen || null;
   const indent = detectIndent(editor.getText(), language);
-  state.language = language;
   $("language-name").textContent = language ?? "プレーンテキスト";
   $("indent").textContent = indent === "\t" ? "タブ" : `空白 ${indent.length}`;
   try {
@@ -54,71 +51,37 @@ async function applyLanguage() {
   }
 }
 
-function load({ name = null, path = null, text = "", encoding = "utf-8" }) {
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const normalized = text.replace(/\r\n?/g, "\n");
-  Object.assign(state, { name, path, encoding, eol, savedText: normalized });
-  editor.setText(normalized);
+function load(next, text) {
+  doc = next;
+  savedText = text;
+  editor.setText(text);
   languageSelect.value = "auto";
   applyLanguage();
   showInfo();
+  showMode("text");
   showSaved();
-  editor.focus();
 }
 
-const confirmDiscard = () => !isDirty() || confirm("保存していない変更があります。破棄しますか？");
-
-// ダイアログを開いている間に、もう一度押されても重ねて実行しない
-let busy = false;
-async function exclusive(action) {
-  if (busy) return;
-  busy = true;
-  try { await action(); } catch (e) { setStatus(e.message ?? String(e), "error"); } finally { busy = false; }
+async function open(path) {
+  const opened = await readDocument(path);
+  if (confirmDiscard(isDirty)) load(opened.doc, opened.text);
 }
-
-const newText = () => exclusive(async () => {
-  if (!confirmDiscard()) return;
-  await textFiles().reset();
-  load({});
-});
-
 const openText = () => exclusive(async () => {
-  if (!confirmDiscard()) return;
-  const result = await textFiles().open();
-  if (result.cancelled) return;
-  if (result.error) setStatus(result.error, "error");
-  else load(result);
+  const path = await pickPath(doc);
+  if (path) await open(path);
 });
-
+const newText = () => exclusive(async () => {
+  if (confirmDiscard(isDirty)) load(newDocument(), "");
+});
 const saveText = (saveAs = false) => exclusive(async () => {
   const text = editor.getText();
-  const options = {
-    encoding: state.encoding, name: state.name ?? "無題.txt", isNew: state.name === null, saveAs, force: false,
-  };
-  const write = () => textFiles().save(text.replaceAll("\n", state.eol), options);
-  let result = await write();
-  if (result.conflict) {
-    if (!confirm("このファイルは、開いたあとに別のアプリで変更されています。上書きしますか？")) return;
-    options.force = true;
-    result = await write();
-  }
-  if (result.unencodable) {
-    if (!confirm(`「${result.unencodable}」は ${ENCODING_LABELS[state.encoding]} で保存できません。UTF-8 に変えて保存しますか？`)) return;
-    Object.assign(options, { encoding: "utf-8", saveAs: false, force: true });
-    result = await write();
-  }
-  if (result.cancelled) return;
-  if (result.error) { setStatus(result.error, "error"); return; }
-
-  const renamed = result.name !== state.name;
-  Object.assign(state, { name: result.name, path: result.path, encoding: result.encoding, savedText: text });
-  if (renamed) applyLanguage(); // 拡張子が変われば言語も変わる
+  const { name } = doc;
+  if (!(await saveDocument(doc, text, { saveAs }))) return;
+  savedText = text;
+  if (doc.name !== name) applyLanguage(); // 拡張子が変われば言語も変わる
   showInfo();
   showSaved();
-  if (!isDirty()) {
-    setStatus("保存しました", "ok");
-    timer = setTimeout(showSaved, 1500);
-  }
+  if (!isDirty()) setStatus("保存しました", "ok");
 });
 
 languageSelect.append(

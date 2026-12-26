@@ -40,8 +40,8 @@ const mdHighlight = HighlightStyle.define([
 ]);
 
 export const theme = EditorView.theme({
-  "&": { height: "100%", fontSize: "14px", backgroundColor: "var(--bg)", color: "var(--fg)" },
-  ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.7" },
+  "&": { height: "100%", fontSize: "var(--code-size)", backgroundColor: "var(--bg)", color: "var(--fg)" },
+  ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "var(--code-line)" },
   ".cm-content": { caretColor: "var(--fg)", padding: "12px 0" },
   ".cm-gutters": { backgroundColor: "var(--bg-sub)", color: "var(--fg-muted)", borderRight: "1px solid var(--border)" },
   ".cm-activeLine": { backgroundColor: "var(--active-line)" },

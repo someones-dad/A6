@@ -8,7 +8,8 @@ from app.storage import Storage
 
 @pytest.fixture
 def client(tmp_path):
-    return TestClient(create_app(Storage(tmp_path)))
+    app = create_app(Storage(tmp_path))
+    return TestClient(app, base_url="http://127.0.0.1:8000", headers={"X-Editor-Token": app.state.token})
 
 
 # ---------- renderer ----------
@@ -83,7 +84,7 @@ def test_render_sanitizes(source):
 def test_pygments_css_has_no_background_override():
     css = pygments_css()
     assert ".markdown-body pre code .k" in css
-    assert "prefers-color-scheme: dark" in css
+    assert ':root[data-scheme="dark"] .markdown-body pre code .k' in css
 
 
 # ---------- API ----------
@@ -188,7 +189,7 @@ def test_frontend_is_self_contained(client):
 
     from app.main import STATIC_DIR
 
-    for name in ["index.html", "editor.js", "rich.js", "app.js", "scroll-sync.js", "modes.js", "code-editor.js", "text-files.js", "text-mode.js"]:
+    for name in ["index.html", "editor.js", "rich.js", "app.js", "scroll-sync.js", "modes.js", "code-editor.js", "api.js", "documents.js", "explorer.js", "html-mode.js", "settings.js", "text-mode.js"]:
         text = (STATIC_DIR / name).read_text(encoding="utf-8")
         assert not re.search(r"(esm\.sh|jsdelivr|unpkg)", text), name
     res = client.get("/static/vendor/codemirror.js")

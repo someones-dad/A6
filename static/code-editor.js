@@ -116,6 +116,13 @@ export function createCodeEditor(parent, { onChange, onCursor }) {
         ],
       });
     },
+    /** 「元に戻す」の履歴やカーソル位置を含む状態。restore で戻せる */
+    snapshot: () => ({ state: view.state, scroll: view.scrollDOM.scrollTop }),
+    restore({ state, scroll }) {
+      view.setState(state);
+      view.scrollDOM.scrollTop = scroll;
+      reportCursor(view.state);
+    },
     focus: () => view.focus(),
   };
 }

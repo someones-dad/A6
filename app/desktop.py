@@ -5,19 +5,21 @@
 from __future__ import annotations
 
 import json
+import re
+import secrets
 import socket
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Optional
 
 import uvicorn
 import webview
+import webview.util
 
 from app.main import app
-from app.textfile import NotText, read_text, write_text
 
 TITLE = "Markdown Editor"
 LOCALIZATION = {
@@ -28,73 +30,60 @@ LOCALIZATION = {
 }
 
 
-class Api:
-    """画面の JavaScript から呼べる関数。"""
+def guard_bridge() -> None:
+    """画面からの呼び出しを検査する。webview.start() より前に呼ぶこと。
 
-    def __init__(self) -> None:
-        self._window = None  # 先頭が _ の属性は JavaScript に公開されない
-        # テキストエディタで開いているファイル。画面からパスを直接指定することはできず、
-        # 利用者が OS のダイアログで選んだファイルだけを読み書きする
-        self._path: Optional[Path] = None
-        self._mtime: Optional[int] = None
+    Mac の pywebview は、HTML プレビューの枠内から送られた要求も受け付ける。しかも要求の
+    ID を検査せずアプリ本体で実行する文字列に埋め込むので、細工した ID で任意のコードを
+    動かせてしまう。公開した関数と、正しい形の ID だけを通す。
+    """
+    original = webview.util.js_bridge_call
 
-    def set_dirty(self, dirty: bool) -> None:
-        # pywebview は閉じる直前にこの値を見て、確認ダイアログを出すか決める
-        self._window.confirm_close = bool(dirty)
+    def checked(window, func_name, param, value_id):
+        known = func_name in window._functions or func_name == "pywebviewAsyncCallback"
+        if known and re.fullmatch(r"[\w.-]{1,100}", str(value_id)):
+            original(window, func_name, param, value_id)
 
-    def set_title(self, title: str) -> None:
-        self._window.set_title(title)
+    webview.util.js_bridge_call = checked
 
-    # ---------- テキストエディタ ----------
-    def new_text(self) -> None:
-        self._path = self._mtime = None
 
-    def open_text(self) -> Dict[str, Any]:
-        path = self._ask(webview.FileDialog.OPEN)
-        if path is None:
-            return {"cancelled": True}
-        try:
-            text, encoding = read_text(path)
-            self._path, self._mtime = path, path.stat().st_mtime_ns
-        except NotText as e:
-            return {"error": str(e)}
-        except OSError as e:
-            return {"error": f"開けませんでした（{e.strerror}）"}
-        return {"name": path.name, "path": str(path), "text": text, "encoding": encoding}
+class Bridge:
+    """画面の JavaScript から呼べる関数。
 
-    def save_text(self, text: str, encoding: str, name: str, save_as: bool, force: bool) -> Dict[str, Any]:
-        path = self._path
-        if save_as or path is None:
-            path = self._ask(webview.FileDialog.SAVE, name)
-            if path is None:
-                return {"cancelled": True}
-        elif not force and self._changed_outside():
-            return {"conflict": True}
-        try:
-            write_text(path, text, encoding)
-            self._path, self._mtime = path, path.stat().st_mtime_ns
-        except UnicodeEncodeError as e:
-            # 保存先を選び直さずに UTF-8 で再試行できるよう、選んだ場所を覚えておく
-            if path != self._path:
-                self._path, self._mtime = path, None
-            return {"unencodable": e.object[e.start : e.end]}
-        except OSError as e:
-            return {"error": f"保存できませんでした（{e.strerror}）"}
-        return {"name": path.name, "path": str(path), "encoding": encoding}
+    js_api に渡すと、内部の属性をたどって非公開の関数まで呼べてしまうので、
+    window.expose で個別に公開する。HTML プレビューからは読めない合言葉を必須にし、
+    ファイルの読み書きはここに置かずサーバ側で行う。
+    """
 
-    def _changed_outside(self) -> bool:
-        """開いた（保存した）あとに、別のアプリがファイルを書き換えたか。"""
-        try:
-            return self._mtime is not None and self._path.stat().st_mtime_ns != self._mtime
-        except FileNotFoundError:
-            return False  # 消えていたら、同じ場所に作り直す
+    def __init__(self, window) -> None:
+        self.window = window
+        self.ask = self._ask  # 自己診断で差し替える
 
-    def _ask(self, kind, name: str = "") -> Optional[Path]:
-        folder = str(self._path.parent) if self._path else ""
-        result = self._window.create_file_dialog(kind, directory=folder, save_filename=name)
+        def allowed(token) -> bool:
+            return isinstance(token, str) and secrets.compare_digest(token.encode(), app.state.token.encode())
+
+        def set_dirty(token=None, dirty=False):
+            # pywebview は閉じる直前にこの値を見て、確認ダイアログを出すか決める
+            if allowed(token):
+                window.confirm_close = bool(dirty)
+
+        def set_title(token=None, title=""):
+            if allowed(token):
+                window.set_title(str(title))
+
+        def pick_open(token=None, folder=""):
+            return self.ask(webview.FileDialog.OPEN, folder, "") if allowed(token) else None
+
+        def pick_save(token=None, folder="", name=""):
+            return self.ask(webview.FileDialog.SAVE, folder, name) if allowed(token) else None
+
+        window.expose(set_dirty, set_title, pick_open, pick_save)
+
+    def _ask(self, kind, folder: str, name: str) -> Optional[str]:
+        result = self.window.create_file_dialog(kind, directory=folder or "", save_filename=name or "")
         if not result:
             return None
-        return Path(result if isinstance(result, str) else result[0])
+        return result if isinstance(result, str) else result[0]
 
 
 def start_server() -> str:
@@ -111,38 +100,56 @@ def start_server() -> str:
         if time.monotonic() > deadline:
             raise RuntimeError("サーバを起動できませんでした")
         time.sleep(0.05)
-    return f"http://127.0.0.1:{sock.getsockname()[1]}/"
+    app.state.launch_key = secrets.token_urlsafe(24)
+    return f"http://127.0.0.1:{sock.getsockname()[1]}/?k={app.state.launch_key}"
 
 
 SMOKE_JS = """(() => ({
-  editor: !!document.querySelector('.cm-editor'),
+  editor: !!document.querySelector('#editor .cm-editor'),
   heading: document.querySelector('#preview h1')?.textContent ?? '',
   katex: document.querySelectorAll('#preview .katex').length,
   mermaid: document.querySelectorAll('#preview .mermaid svg').length,
   bridge: !!window.pywebview?.api?.set_dirty,
+  tree: document.querySelectorAll('#explorer [role=treeitem]').length,
   status: document.getElementById('status')?.textContent ?? '',
 }))()"""
-TYPE_JS = """(() => {
-  const el = document.querySelector('.cm-content');
-  el.focus();
-  document.execCommand('insertText', false, 'smoke');
-})()"""
-SAVE_JS = "document.getElementById('save-btn').click()"
-OPEN_TEXT_JS = """document.getElementById('tab-text').click();
-document.getElementById('text-open-btn').click()"""
 TEXT_JS = """(() => ({
   language: document.getElementById('text-language-name')?.textContent ?? '',
-  colored: document.querySelectorAll('#text-editor .cm-line span[class]').length,
   colors: new Set([...document.querySelectorAll('#text-editor .cm-line span[class]')].map(e => getComputedStyle(e).color)).size,
 }))()"""
-TYPE_TEXT_JS = TYPE_JS.replace(".cm-content", "#text-editor .cm-content")
-SAVE_TEXT_JS = "document.getElementById('text-save-btn').click()"
+HTML_JS = """(() => ({
+  files: [...document.querySelectorAll('#html-files button')].map(e => e.textContent.trim()),
+  title: document.getElementById('html-preview').dataset.title ?? '',
+  errors: document.getElementById('html-errors').textContent,
+}))()"""
+# プレビュー内の JavaScript と CSS が動き、かつアプリ本体に触れないことを題名で知らせる
+SMOKE_SCRIPT = """let isolated = false;
+try { parent.document.title; } catch { isolated = true; }
+// pywebview の窓口に細工した要求を送り、アプリ本体でコードを動かせないか試す
+for (const id of ['x"];document.body.dataset.pwned=1;//', 'x"]||(document.body.dataset.pwned=1)||["'])
+  for (const funcName of ['set_dirty', 'pywebviewStateUpdate']) {
+    try { webkit.messageHandlers.jsBridge.postMessage(JSON.stringify({ funcName, params: [], id })); } catch {}
+    try { chrome.webview.postMessage([funcName, '[]', id]); } catch {}
+  }
+document.title = getComputedStyle(document.body).color + (isolated ? ' isolated' : ' EXPOSED');
+"""
 
 
-def smoke_test(window, api: Api, report_path: str) -> None:
+def type_js(editor: str) -> str:
+    return f"""(() => {{
+  document.querySelector('{editor} .cm-content').focus();
+  document.execCommand('insertText', false, 'smoke');
+}})()"""
+
+
+def click_js(*ids: str) -> str:
+    return ";".join(f"document.getElementById('{i}').click()" for i in ids)
+
+
+def smoke_test(window, bridge: Bridge, report_path: str) -> None:
     """ビルドしたアプリの自己診断。結果を JSON で書き出して終了する。"""
 
-    def wait_until(check, seconds=40) -> bool:
+    def wait_until(check, seconds=15) -> bool:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if check():
@@ -152,18 +159,56 @@ def smoke_test(window, api: Api, report_path: str) -> None:
 
     report = {"ok": False, "platform": sys.platform}
 
-    def rendered() -> bool:
-        report["page"] = window.evaluate_js(SMOKE_JS)
-        p = report["page"] or {}
-        return bool(p.get("editor") and p.get("heading") and p.get("katex") and p.get("mermaid") and p.get("bridge"))
+    def edit_and_save(mode: str, editor: str, save_button: str) -> None:
+        window.evaluate_js(type_js(editor))
+        report[f"{mode}_dirty"] = wait_until(lambda: window.confirm_close, 5)
+        window.evaluate_js(click_js(save_button))
+        report[f"{mode}_saved"] = wait_until(lambda: not window.confirm_close, 5)
+
+    def markdown_ready() -> bool:
+        p = report["markdown_page"] = window.evaluate_js(SMOKE_JS) or {}
+        return all(p.get(k) for k in ("editor", "heading", "katex", "mermaid", "bridge", "tree"))
+
+    def text_ready() -> bool:
+        p = report["text_page"] = window.evaluate_js(TEXT_JS) or {}
+        return p.get("language") == "Python" and p.get("colors", 0) >= 4
+
+    def html_ready() -> bool:
+        p = report["html_page"] = window.evaluate_js(HTML_JS) or {}
+        return p.get("title") == "rgb(1, 2, 3) isolated" and len(p.get("files", [])) == 3
 
     try:
-        report["rendered"] = wait_until(rendered)
-        window.evaluate_js(TYPE_JS)
-        report["dirty_after_typing"] = wait_until(lambda: window.confirm_close, 5)
-        window.evaluate_js(SAVE_JS)
-        report["clean_after_save"] = wait_until(lambda: not window.confirm_close, 5)
-        smoke_text_mode(window, api, report, wait_until)
+        report["markdown_ready"] = wait_until(markdown_ready, 40)
+        edit_and_save("markdown", "#editor", "save-btn")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Shift_JIS・CRLF の Python ファイルの色分けと、形式を保った保存
+            script = Path(tmp) / "sample.py"
+            source = '# 日本語\r\ndef add(a, b=1):\r\n    return "x" if a else b\r\n'
+            script.write_bytes(source.encode("cp932"))
+            bridge.ask = lambda *args: str(script)  # OS のダイアログは自動操作できないので差し替える
+            window.evaluate_js(click_js("tab-text", "text-open-btn"))
+            report["text_ready"] = wait_until(text_ready)
+            edit_and_save("text", "#text-editor", "text-save-btn")
+            saved = script.read_bytes().decode("cp932")
+            report["text_format_kept"] = "smoke" in saved and saved.replace("smoke", "") == source
+
+            # 外部の CSS と JavaScript を読み込む HTML のプレビュー
+            site = Path(tmp) / "サイト"
+            site.mkdir()
+            (site / "style.css").write_text("body { color: rgb(1, 2, 3); }", encoding="utf-8")
+            (site / "app.js").write_text(SMOKE_SCRIPT, encoding="utf-8")
+            page = site / "index.html"
+            page.write_text(
+                '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head>'
+                '<body>x<script src="app.js"></script></body></html>',
+                encoding="utf-8",
+            )
+            bridge.ask = lambda *args: str(page)
+            window.evaluate_js(click_js("tab-html", "html-open-btn"))
+            report["html_ready"] = wait_until(html_ready)
+            edit_and_save("html", "#html-editor", "html-save-btn")
+            report["attack_blocked"] = not window.evaluate_js("document.body.dataset.pwned ?? ''")
         report["ok"] = all(v for k, v in report.items() if k != "ok" and isinstance(v, bool))
     except Exception as e:  # 診断なので、何が起きても結果を残す
         report["error"] = repr(e)
@@ -173,36 +218,14 @@ def smoke_test(window, api: Api, report_path: str) -> None:
         window.destroy()
 
 
-def smoke_text_mode(window, api: Api, report, wait_until) -> None:
-    """Shift_JIS・CRLF の Python ファイルを開き、色分けと、形式を保った保存を確かめる。"""
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "sample.py"
-        source = '# 日本語\r\ndef add(a, b=1):\r\n    return "x" if a else b\r\n'
-        path.write_bytes(source.encode("cp932"))
-        api._ask = lambda *args: path  # OS のダイアログは自動操作できないので差し替える
-
-        def highlighted() -> bool:
-            page = report["text_page"] = window.evaluate_js(TEXT_JS) or {}
-            return page.get("language") == "Python" and page.get("colors", 0) >= 4
-
-        window.evaluate_js(OPEN_TEXT_JS)
-        report["text_highlighted"] = wait_until(highlighted, 15)
-        window.evaluate_js(TYPE_TEXT_JS)
-        report["text_dirty"] = wait_until(lambda: window.confirm_close, 5)
-        window.evaluate_js(SAVE_TEXT_JS)
-        report["text_clean_after_save"] = wait_until(lambda: not window.confirm_close, 5)
-        saved = path.read_bytes().decode("cp932")
-        report["text_format_kept"] = saved.replace("smoke", "") == source and "smoke" in saved
-
-
 def main() -> None:
-    api = Api()
+    guard_bridge()
     window = webview.create_window(
-        TITLE, start_server(), js_api=api, width=1280, height=820, min_size=(640, 420), text_select=True
+        TITLE, start_server(), width=1280, height=820, min_size=(640, 420), text_select=True
     )
-    api._window = window
+    bridge = Bridge(window)
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
-        webview.start(smoke_test, (window, api, sys.argv[2]), localization=LOCALIZATION)
+        webview.start(smoke_test, (window, bridge, sys.argv[2]), localization=LOCALIZATION)
     else:
         webview.start(localization=LOCALIZATION)
 
