@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, asset: Markdown-Editor-Windows.zip }
-          - { os: macos-latest, asset: Markdown-Editor-Mac.zip }
+          - { os: windows-latest, asset: Mitsuba-Windows.zip }
+          - { os: macos-latest, asset: Mitsuba-Mac.zip }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       PYTHONUTF8: "1"
-      MARKDOWN_EDITOR_DOCS: ${{ github.workspace }}/smoke-docs
+      MITSUBA_DOCS: ${{ github.workspace }}/smoke-docs
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,7 +38,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process "dist/Markdown Editor/Markdown Editor.exe" -ArgumentList "--smoke-test", "smoke.json" -PassThru
+          $p = Start-Process "dist/Mitsuba/Mitsuba.exe" -ArgumentList "--smoke-test", "smoke.json" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host "時間切れ" }
           Get-Content smoke.json
           if (-not (Get-Content smoke.json -Raw | ConvertFrom-Json).ok) { exit 1 }
@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 3
         run: |
-          "dist/Markdown Editor.app/Contents/MacOS/Markdown Editor" --smoke-test smoke.json
+          "dist/Mitsuba.app/Contents/MacOS/Mitsuba" --smoke-test smoke.json
           cat smoke.json
           # 失敗したら、結果をログインなしで読める注記にも出す
           python -c "import json; r = json.load(open('smoke.json')); r['ok'] or exit('::error::' + json.dumps(r, ensure_ascii=False))" 2>&1
@@ -54,10 +54,10 @@ jobs:
       - name: 圧縮 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path "dist/Markdown Editor" -DestinationPath "${{ matrix.asset }}"
+        run: Compress-Archive -Path "dist/Mitsuba" -DestinationPath "${{ matrix.asset }}"
       - name: 圧縮 (Mac)
         if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent "dist/Markdown Editor.app" "${{ matrix.asset }}"
+        run: ditto -c -k --keepParent "dist/Mitsuba.app" "${{ matrix.asset }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}

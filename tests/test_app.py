@@ -175,11 +175,17 @@ def test_docs_dir_selection(monkeypatch, tmp_path):
 
     from app.storage import default_docs_dir
 
-    monkeypatch.delenv("MARKDOWN_EDITOR_DOCS", raising=False)
+    monkeypatch.delenv("MITSUBA_DOCS", raising=False)
     assert default_docs_dir().name == "docs"
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert default_docs_dir().name == "Markdown Editor"
-    monkeypatch.setenv("MARKDOWN_EDITOR_DOCS", str(tmp_path))
+    monkeypatch.setattr("app.storage._documents_folder", lambda: tmp_path)
+    assert default_docs_dir() == tmp_path / "Mitsuba"
+    # 改名前のフォルダだけがあれば使い続け、新しいフォルダができたらそちらを使う
+    (tmp_path / "Markdown Editor").mkdir()
+    assert default_docs_dir() == tmp_path / "Markdown Editor"
+    (tmp_path / "Mitsuba").mkdir()
+    assert default_docs_dir() == tmp_path / "Mitsuba"
+    monkeypatch.setenv("MITSUBA_DOCS", str(tmp_path))
     assert default_docs_dir() == tmp_path
 
 
@@ -189,7 +195,7 @@ def test_frontend_is_self_contained(client):
 
     from app.main import STATIC_DIR
 
-    for name in ["index.html", "editor.js", "rich.js", "app.js", "scroll-sync.js", "modes.js", "code-editor.js", "api.js", "documents.js", "explorer.js", "html-mode.js", "settings.js", "text-mode.js", "opened-files.js", "find.js", "results.js", "search-client.js", "search-worker.js", "search-core.js"]:
+    for name in ["index.html", "editor.js", "rich.js", "app.js", "scroll-sync.js", "modes.js", "code-editor.js", "api.js", "documents.js", "explorer.js", "html-mode.js", "settings.js", "text-mode.js", "opened-files.js", "find.js", "results.js", "search-client.js", "search-worker.js", "search-core.js", "about.js"]:
         text = (STATIC_DIR / name).read_text(encoding="utf-8")
         assert not re.search(r"(esm\.sh|jsdelivr|unpkg)", text), name
     res = client.get("/static/vendor/codemirror.js")
@@ -197,7 +203,18 @@ def test_frontend_is_self_contained(client):
     assert res.headers["content-type"].startswith("text/javascript")
 
 
+def test_about_shows_license(client):
+    from app import __version__
+
+    about = client.get("/api/about").json()
+    assert about["version"] == __version__
+    assert about["license"].startswith("MIT License")
+    # 特別な条件のあるものも表示に含まれている
+    for name in ("codemirror 6", "katex 0", "KaTeX fonts (OFL-1.1)", "mermaid 11", "dompurify"):
+        assert name in about["notices"], name
+
+
 def test_index_served(client):
     res = client.get("/")
     assert res.status_code == 200
-    assert "Markdown Editor" in res.text
+    assert "<title>Mitsuba</title>" in res.text

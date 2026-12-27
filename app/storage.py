@@ -18,15 +18,18 @@ from typing import Any, Dict, List, Optional
 def default_docs_dir() -> Path:
     """文書の保存先。
 
-    - 環境変数 MARKDOWN_EDITOR_DOCS があればそこ
-    - 配布用アプリ: 「書類（ドキュメント）/Markdown Editor」。アプリを更新・削除しても残る
+    - 環境変数 MITSUBA_DOCS があればそこ
+    - 配布用アプリ: 「書類（ドキュメント）/Mitsuba」。アプリを更新・削除しても残る。
+      改名前の「Markdown Editor」フォルダだけがあれば、文書を動かさずそのまま使う
     - 開発時（ソースから起動）: プロジェクト内の docs/
     """
-    override = os.environ.get("MARKDOWN_EDITOR_DOCS")
+    override = os.environ.get("MITSUBA_DOCS")
     if override:
         return Path(override)
     if getattr(sys, "frozen", False):
-        return _documents_folder() / "Markdown Editor"
+        documents = _documents_folder()
+        current, former = documents / "Mitsuba", documents / "Markdown Editor"
+        return former if former.is_dir() and not current.exists() else current
     return Path(__file__).resolve().parent.parent / "docs"
 
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="editor-token" content="{{token}}">
-  <title>Markdown Editor</title>
+  <title>Mitsuba</title>
   <script>
     // 最初の描画から正しい配色にする（詳しい処理は settings.js）
     (() => {
@@ -169,6 +169,14 @@
     </form>
     <p id="find-status" class="find-status" role="status"></p>
   </section>
+  <dialog id="about" class="about" aria-labelledby="about-title">
+    <h2 id="about-title">Mitsuba <span id="about-version"></span></h2>
+    <p>Markdown / HTML / テキストエディタ</p>
+    <p>© 2026 someones-dad<br><strong>MIT ライセンス</strong>: 商用・非商用を問わず、無料で利用・改変・再配布できます。再配布するときは、著作権表示とライセンス文を残してください。無保証です。</p>
+    <details><summary>ライセンス全文</summary><pre id="about-license" tabindex="0"></pre></details>
+    <details><summary>使用しているライブラリ</summary><pre id="about-notices" tabindex="0"></pre></details>
+    <form method="dialog"><button type="submit">閉じる</button></form>
+  </dialog>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>

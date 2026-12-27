@@ -21,7 +21,7 @@ import webview.util
 
 from app.main import app
 
-TITLE = "Markdown Editor"
+TITLE = "Mitsuba"
 DEFAULT_SIZE = (1280, 820)
 MIN_SIZE = (640, 420)
 LOCALIZATION = {

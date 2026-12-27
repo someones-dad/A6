@@ -14,7 +14,7 @@ fail() {
 }
 
 is_editor() {  # そのポートで動いているのがこのエディタか
-  curl -s -m 2 "http://127.0.0.1:$1/openapi.json" | grep -q '"title":"Markdown Editor"'
+  curl -s -m 2 "http://127.0.0.1:$1/openapi.json" | grep -q '"title":"Mitsuba"'
 }
 in_use() { nc -z 127.0.0.1 "$1" >/dev/null 2>&1; }
 
@@ -50,7 +50,7 @@ URL="http://127.0.0.1:$PORT"
 ) &
 WAITER=$!
 
-echo "Markdown Editor を起動します: $URL"
+echo "Mitsuba を起動します: $URL"
 echo "終了するには、このウィンドウを閉じるか Ctrl+C を押してください。"
 "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" --log-level warning
 STATUS=$?

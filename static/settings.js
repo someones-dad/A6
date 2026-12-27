@@ -1,4 +1,5 @@
 // 表示設定（配色・デザイン・ファイル一覧の開閉など）。サーバ側のファイルに保存する。
+import { showAbout } from "./about.js";
 import { api } from "./api.js";
 
 const THEMES = {
@@ -72,6 +73,9 @@ menu.append(
   choices("theme", "配色", Object.entries(THEMES).map(([k, t]) => [k, t.name])),
   choices("design", "デザイン", Object.entries(DESIGNS)),
 );
+const aboutButton = menu.appendChild(document.createElement("button"));
+Object.assign(aboutButton, { type: "button", className: "about-btn", textContent: "Mitsuba について" });
+aboutButton.addEventListener("click", () => { toggle(false); showAbout(); });
 
 function toggle(open) {
   menu.hidden = !open;

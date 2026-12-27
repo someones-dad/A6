@@ -19,7 +19,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import files, renderer, search
+from . import __version__, files, renderer, search
 from .preview import Previews, media_type
 from .storage import (
     MAX_IMAGE_BYTES,
@@ -36,7 +36,8 @@ mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("image/svg+xml", ".svg")
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+ROOT = Path(__file__).resolve().parent.parent
+STATIC_DIR = ROOT / "static"
 
 
 class RenderRequest(BaseModel):
@@ -126,7 +127,7 @@ def _guard_access(app: FastAPI) -> None:
 
 def create_app(storage: Storage = None) -> FastAPI:
     store = storage or Storage()
-    app = FastAPI(title="Markdown Editor")
+    app = FastAPI(title="Mitsuba")
     app.state.store = store
     app.state.token = secrets.token_urlsafe(32)
     app.state.launch_key = None  # デスクトップ版が設定する。画面を開けるのを自分だけにする
@@ -257,6 +258,20 @@ def create_app(storage: Storage = None) -> FastAPI:
         if isinstance(found, str):
             return Response(found, media_type=media_type(key), headers=headers)
         return FileResponse(found, media_type=media_type(key), headers=headers)
+
+    # ---------- このアプリについて ----------
+    @app.get("/api/about")
+    def about() -> Dict[str, str]:
+        # 配布用アプリには、同梱した全ライブラリの一覧がある（packaging/notices.py が作る）。
+        # ソースから起動したときは、リポジトリに含む JavaScript の分だけを見せる
+        notices = ROOT / "THIRD_PARTY_LICENSES.txt"
+        if not notices.is_file():
+            notices = STATIC_DIR / "vendor" / "LICENSES.txt"
+        return {
+            "version": __version__,
+            "license": (ROOT / "LICENSE").read_text(encoding="utf-8"),
+            "notices": notices.read_text(encoding="utf-8"),
+        }
 
     # ---------- 表示設定 ----------
     @app.put("/api/settings", status_code=204)

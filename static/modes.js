@@ -20,7 +20,7 @@ export const activeMode = () => active;
 function refresh() {
   const mode = modes[active];
   if (!mode) return;
-  const title = `${mode.isDirty() ? "● " : ""}${mode.title() ?? ""} - Markdown Editor`;
+  const title = `${mode.isDirty() ? "● " : ""}${mode.title() ?? ""} - Mitsuba`;
   const path = mode.path() ?? null;
   const dirty = anyDirty();
   document.title = title;

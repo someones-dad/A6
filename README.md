@@ -1,7 +1,8 @@
-# Markdown Editor
+# Mitsuba
 
 左で書いて右で確認する、Mac / Windows 用の Markdown / HTML / テキストエディタ。
 上部のタブで 3 つの機能を切り替える。ネット接続は不要。
+**MIT ライセンス**。商用・非商用を問わず無料で使える（[ライセンス](#ライセンス)）。
 
 - **Markdown**: 数式（KaTeX）、Mermaid 図、画像の貼り付け、双方向の同期スクロール
 - **HTML**: HTML と、そこから読み込む CSS / JavaScript を並べて編集し、右側に表示する
@@ -39,10 +40,10 @@ HTML と CSS の変更はすぐ表示に反映される。JavaScript の変更�
 
 ## 使う
 
-配布用の zip を展開し、Mac は `Markdown Editor.app`、Windows は `Markdown Editor.exe` を開く。
+配布用の zip を展開し、Mac は `Mitsuba.app`、Windows は `Mitsuba.exe` を開く。
 Windows ではフォルダごと置いておくこと（exe だけを移動すると動かない）。
 
-- **Markdown の文書の保存先**: 「書類（ドキュメント）」フォルダの中の `Markdown Editor`
+- **Markdown の文書の保存先**: 「書類（ドキュメント）」フォルダの中の `Mitsuba`。改名前（v1.5.0 まで）の `Markdown Editor` フォルダがあれば、それを使い続ける。`Mitsuba` に変えたいときは、アプリを終了してからフォルダ名を変える
 - **Mac**: Apple シリコン用。Intel Mac には未対応
 - **Windows**: Edge WebView2 ランタイムが必要（Windows 11 には標準で入っている）
 - **初回の警告**: 開発元の署名がないため、OS の警告が出る
@@ -53,8 +54,8 @@ Windows ではフォルダごと置いておくこと（exe だけを移動す�
 
 一度だけ、OS 側で既定のアプリを選ぶ。以後は txt がテキストタブで開く。
 
-- **Mac**: Finder で txt を選び `Cmd+I` →「このアプリケーションで開く」で `Markdown Editor` を選び、「すべてを変更…」を押す
-- **Windows**: txt を右クリック →「プログラムから開く」→「別のプログラムを選択」→「PC でアプリを選択する」で `Markdown Editor.exe` を選び、「常に使う」を押す
+- **Mac**: Finder で txt を選び `Cmd+I` →「このアプリケーションで開く」で `Mitsuba` を選び、「すべてを変更…」を押す
+- **Windows**: txt を右クリック →「プログラムから開く」→「別のプログラムを選択」→「PC でアプリを選択する」で `Mitsuba.exe` を選び、「常に使う」を押す
 
 Mac は開いているウィンドウに表示し、Windows はファイルごとに新しいウィンドウを開く。
 
@@ -76,3 +77,12 @@ PyInstaller は実行した OS 用のアプリしか作れない。
 - **両方**: GitHub の Actions タブで「アプリのビルド」を実行する。`v1.0.0` のようなタグを push すると Releases に公開される
 
 `static/vendor/` は外部ライブラリをまとめたもの。更新するときは `frontend/` で `npm ci && npm run build` を実行する。
+
+## ライセンス
+
+[MIT License](LICENSE)。商用利用、改変、再配布は自由。再配布するときは、著作権表示とライセンス文を残すこと。無保証。
+
+使用しているライブラリには、それぞれのライセンス（MIT、BSD、ISC、Apache-2.0、MPL-2.0、SIL OFL 1.1 など）が適用される。
+
+- **配布用アプリ**: 「表示」→「Mitsuba について」に、同梱したライブラリの著作権表示がある。ビルド時に `packaging/notices.py` が作り、GPL やライセンス不明のものが混ざるとビルドを止める
+- **このリポジトリ**: `static/vendor/` に含む JavaScript とフォントの分は [LICENSES.txt](static/vendor/LICENSES.txt)
